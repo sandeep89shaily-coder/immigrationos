@@ -1,4 +1,5 @@
 """Research-only smoke test; public blank and fixed fictional facts exclusively."""
+import argparse
 from datetime import date
 from hashlib import sha256
 import json
@@ -12,7 +13,7 @@ from app.imm5476_case_preview import CANONICAL_FIELDS, REVIEWED_ON, build_previe
 from app.official_template_observation import download_published_blank, OfficialTemplateObservationError
 
 
-def run():
+def run(local_blank=None):
     org, cid, did = (UUID(int=i) for i in (1, 2, 3))
     case = NS(org_id=org, id=cid, status="open")
     doc = NS(org_id=org, case_id=cid, id=did, sha256="a"*64)
@@ -26,7 +27,11 @@ def run():
     today = date.fromisoformat(REVIEWED_ON)
     report = build_preview(org_id=org, case=case, facts=facts, documents=[doc],
                            scan_status={did:"cleared"}, open_issue_count=0, today=today)
-    raw = download_published_blank()
+    if local_blank is not None:
+        with local_blank.open('rb') as source:
+            raw = source.read(12 * 1024 * 1024 + 1)
+    else:
+        raw = download_published_blank()
     xdp = poc.generate_verified_fictional_xdp(
         raw, org_id=org, case=case, facts=facts, documents=[doc],
         scans={did:"cleared"}, open_issue_count=0,
@@ -45,11 +50,14 @@ def run():
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--local-blank", type=Path, help="Previously downloaded public blank; exact pinned hash required")
+    args = parser.parse_args()
     output = Path("reports/imm5476-evidence-bridge.json")
     output.parent.mkdir(parents=True, exist_ok=True)
     result = {"status":"failed", "fixture_only":True}
     try:
-        result = run()
+        result = run(args.local_blank)
     except OfficialTemplateObservationError:
         result["status"] = "official_source_unavailable"
     finally:
