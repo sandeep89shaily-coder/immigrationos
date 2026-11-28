@@ -22,3 +22,23 @@ manifest field translation, official IRCC PDF output, UI review workflow,
 production authorization or real data is enabled. Generic reviewed facts must
 still receive professional oversight. Independent security, concurrency and
 professional acceptance reviews remain required.
+
+
+## Review finding: supersession gate before UI
+
+The current generic fact review endpoint accepts decisions only on pending facts.
+A previously verified collection declaration or record-field fact remains active
+after edits; adding a conflicting new reviewed fact correctly blocks resolution,
+but does not provide an authorized path back to a usable packet. Do not bypass
+this by deleting facts, ignoring old evidence automatically, or marking the latest
+record as verified.
+
+Before enabling the consultant completeness interface, design an explicit
+case-scoped professional supersession action with append-only provenance linking
+old and replacement facts, an expected version/digest, same-case and same-field
+checks, scan-clearance checks, transaction/concurrency tests, and stale-packet
+invalidation. Retain old decisions for audit, and independently validate the
+effective-evidence selector against all consumers (including open issues).
+New fictional regression tests cover employment ordering, deletion, changed
+versions, competing declarations, explicit empty collections and cross-case
+proofs. Indexed manifest mapping and real-client approval remain blocked.
