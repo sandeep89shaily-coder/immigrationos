@@ -231,3 +231,44 @@ def test_bad_format_even_when_reviewed_is_withheld(api, monkeypatch):
     assert report["verified_text_fields"] == 17
     assert report["verified_observed_subset"] is False
     assert "observed_fields_unresolved" in report["blockers"]
+
+
+def test_appointment_controls_need_separate_reviewed_evidence(api, monkeypatch):
+    client, _, factory = api
+    org, case, url = make_case(api, "imm5476-scenario-evidence")
+    doc_id = add_source_and_facts(api, org, case)
+    monkeypatch.setattr(preview, "scan_status_by_document",
+                        lambda *args: {doc_id: "cleared"})
+    missing = client.get(url).json()
+    assert missing["verified_observed_subset"] is True
+    assert missing["verified_scenario_choices"] is False
+    assert missing["internal_data_bridge_ready"] is False
+    assert "representative_scenario_evidence_unresolved" in missing["blockers"]
+    with factory() as db:
+        for path, value in (("representation.operation", "appoint"),
+                            ("representation.representative_type", "paid_cicc")):
+            db.add(CaseFact(org_id=UUID(org), case_id=UUID(case),
+                            document_id=doc_id, field_path=path, value=value,
+                            review_status="verified", created_by_sub="test-user-a",
+                            reviewed_by_sub="test-user-a"))
+        db.commit()
+    verified = client.get(url).json()
+    assert verified["verified_scenario_choices"] is True
+    assert verified["internal_data_bridge_ready"] is True
+    assert verified["snapshot_sha256"] != missing["snapshot_sha256"]
+    assert verified["official_pdf_autofill_supported"] is False
+    assert verified["submission_supported"] is False
+    with factory() as db:
+        fact = db.query(CaseFact).filter(
+            CaseFact.case_id == UUID(case),
+            CaseFact.field_path == "representation.operation").one()
+        fact.value = "cancel"
+        db.commit()
+    mismatch = client.get(url).json()
+    assert mismatch["internal_data_bridge_ready"] is False
+    assert mismatch["scenario_choice_evidence"][0]["status"] == "scenario_mismatch"
+    assert mismatch["scenario_choice_evidence"][0]["value"] is None
+    assert mismatch["snapshot_sha256"] != verified["snapshot_sha256"]
+    monkeypatch.setattr(preview, "scan_status_by_document",
+                        lambda *args: {doc_id: "quarantined"})
+    assert client.get(url).json()["internal_data_bridge_ready"] is False
