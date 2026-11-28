@@ -217,3 +217,32 @@ def test_unsure_declaration_and_invalid_national_id_date_never_verify(api, monke
     assert date_field["status"] == "unresolved_condition"
     assert date_field["value"] is None
     assert data["entire_official_form_complete"] is False
+
+
+@pytest.mark.parametrize(("first", "last", "reason"), coverage.CHRONOLOGY_PAIRS)
+def test_verified_date_order_conflict(first, last, reason):
+    def row(path, value, condition="active", status="verified_source_value"):
+        return {"canonical_path": path, "value": value,
+                "condition_state": condition, "status": status}
+    a = row(first, "2029-01-01")
+    b = row(last, "2028-01-01")
+    assert coverage.chronology_conflicts([a, b]) == [reason]
+    assert coverage.chronology_conflicts([a, row(last, "2029-01-01")]) == []
+    assert coverage.chronology_conflicts([a, row(last, "2030-01-01")]) == []
+    assert coverage.chronology_conflicts([a, row(last, "2028-01-01", "inactive")]) == []
+    assert coverage.chronology_conflicts([a, row(last, "2028-01-01", status="missing_evidence")]) == []
+    assert coverage.chronology_conflicts([a]) == []
+
+
+def test_reviewed_coverage_reports_date_conflict(api, monkeypatch):
+    client, _, _ = api
+    org, case, _ = make_case(api, "chronology-conflict")
+    issued = add_fact(api, org, case, "identity.passport_issue_date", "2030-01-01")
+    expires = add_fact(api, org, case, "identity.passport_expiry_date", "2029-01-01")
+    monkeypatch.setattr(coverage, "scan_status_by_document",
+                        lambda *args: {issued: "cleared", expires: "cleared"})
+    data = client.get(endpoint(org, case)).json()
+    assert data["chronology_conflicts"] == ["passport_date_order"]
+    assert "inconsistent_verified_date_order" in data["blockers"]
+    assert data["verified_internal_subset"] is False
+    assert data["pdf_export_available"] is False

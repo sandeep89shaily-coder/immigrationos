@@ -75,6 +75,35 @@ def validate_guided_value(path: str, state: dict) -> dict:
     return state
 
 
+# Chronology is a consistency check only, not an immigration eligibility rule.
+CHRONOLOGY_PAIRS = (
+    ("identity.passport_issue_date", "identity.passport_expiry_date", "passport_date_order"),
+    ("identity.national_id_issue_date", "identity.national_id_expiry_date", "national_id_date_order"),
+    ("education.program_start_date", "education.program_end_date", "study_program_date_order"),
+    ("identity.date_of_birth", "identity.passport_issue_date", "passport_issue_before_birth"),
+    ("identity.date_of_birth", "identity.national_id_issue_date", "national_id_issue_before_birth"),
+)
+
+
+def chronology_conflicts(fields: list[dict]) -> list[str]:
+    """Compare only active, verified dates; never invent or expose hidden values."""
+    values = {f["canonical_path"]: f["value"] for f in fields
+              if f["condition_state"] == "active"
+              and f["status"] == "verified_source_value"}
+    conflicts = []
+    for first, last, reason in CHRONOLOGY_PAIRS:
+        if first not in values or last not in values:
+            continue
+        try:
+            a, b = date.fromisoformat(values[first]), date.fromisoformat(values[last])
+        except (TypeError, ValueError):
+            conflicts.append(reason)
+            continue
+        if a > b:
+            conflicts.append(reason)
+    return sorted(conflicts)
+
+
 def reviewed_subset_report(*, source: ObservedForm, case: Case,
                            facts: list[CaseFact], documents: list[CaseDocument],
                            scan_status: dict[UUID, str], open_issue_count: int,
@@ -132,6 +161,9 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
                      "invalid_evidence_value", "missing_case_document",
                      "source_scan_not_cleared"}
     blockers = []
+    chronology = chronology_conflicts(fields)
+    if chronology:
+        blockers.append("inconsistent_verified_date_order")
     if case.status == "closed":
         blockers.append("case_closed")
     if open_issue_count:
@@ -163,7 +195,8 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
         "verified_internal_subset": verified == len(applicable) and not unresolved_sections
             and all(f["status"] != "unresolved_condition" for f in fields) and not (
             case.status == "closed" or open_issue_count
-            or meta["source_recheck_required"]),
+            or meta["source_recheck_required"] or chronology),
+        "chronology_conflicts": chronology,
         "blockers": sorted(set(blockers)),
         "entire_official_form_complete": False,
         "pdf_export_available": False,
