@@ -42,3 +42,6 @@ Review `feature/preparation-manifest-resolver-gate`; run unit, PostgreSQL-isolat
 
 ## Chronology review branch
 Verify `feature/reviewed-date-chronology-gate` checks and review; ensure inactive national-ID dates cannot affect completeness and contradictory active dates prevent packet capture. Then design authoritative reviewed collection snapshots linked to immutable record IDs/versions, and tackle revision-pinned official form inventory and licensed PDF validation. No production or official PDF claim.
+
+## Collection review checkpoint
+Review and run CI for `feature/case-reviewed-collection-evidence`. Validate stale proofs, pending proposals, record edits, cross-case isolation and immutable packet metadata. Next: explicit professional UI for declaring collection completeness, server-derived repeat counts and indexed field mapping into a revision-pinned manifest; define applicable records per official instructions before activating repeat sections. Independently review concurrency, privacy, security and PDF license/validation.
