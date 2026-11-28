@@ -42,3 +42,25 @@ effective-evidence selector against all consumers (including open issues).
 New fictional regression tests cover employment ordering, deletion, changed
 versions, competing declarations, explicit empty collections and cross-case
 proofs. Indexed manifest mapping and real-client approval remain blocked.
+
+
+## Scoped supersession prototype
+
+POST /cases/{case_id}/facts/{fact_id}/supersede-collection permits a
+professional-role staff member to retire a verified family/employment
+collection fact in favor of a distinct, separately verified same-case and
+same-field fact with a scan-cleared supporting document. The request must
+supply the exact live fact ID set and a bounded reason code. The transaction
+locks the case, live field rows and replacement scan row, changes the old
+fact's effective status to rejected (existing schema compatibility), retains
+its original value, source and reviewer metadata, and appends an audit event
+linking the replacement. No existing evidence or audit history is deleted.
+Open issues remain open; no new fact is automatically verified.
+
+This does not yet support retirement without a replacement (deleted record),
+all other fact types, or historical-packet currentness indicators. Row locks
+and expected IDs are not proof of complete concurrency safety across all
+writers. PostgreSQL restricted-role concurrency, audit retention and
+cross-consumer behavior still require independent validation. The endpoint is
+not a production-ready professional correction workflow; no UI or official
+form support is added.
