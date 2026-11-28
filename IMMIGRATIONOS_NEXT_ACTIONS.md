@@ -39,3 +39,6 @@ Review `feature/preparation-manifest-resolver-gate`; run unit, PostgreSQL-isolat
 ## 2026-11-28 review branch: repeat-cardinality evidence gate
 - Review `feature/reviewed-repeat-cardinality-gate`: active repeat counts require a case-bound verified, scan-cleared `repeat_cardinality.<section>` fact; reject out-of-count indexed evidence and contradictory inactive declarations. Count source digest is bound to the snapshot. This is a kernel-level internal convention, not yet linked to authoritative family/history collection review or exposed in the study permit manifests.
 - Check CI, then design explicit professional collection-completeness review and immutable record identities before wiring repeated sections into case preparation. Next: chronology and revision freshness. No official PDF output or live data.
+
+## Chronology review branch
+Verify `feature/reviewed-date-chronology-gate` checks and review; ensure inactive national-ID dates cannot affect completeness and contradictory active dates prevent packet capture. Then design authoritative reviewed collection snapshots linked to immutable record IDs/versions, and tackle revision-pinned official form inventory and licensed PDF validation. No production or official PDF claim.

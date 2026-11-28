@@ -31,3 +31,6 @@ PR #63 (`feature/preparation-manifest-resolver-gate`) passed unit tests, Postgre
 
 ## 2026-11-28 review branch (not merged)
 Based on main `eeee20296ac45a4d1351e48cabad1aeff762475d`, branch `feature/reviewed-repeat-cardinality-gate` proposes a reviewed document-backed repeat count and contradiction checks in the internal resolver, with synthetic regression cases. No active repeated section is added to registered study-permit manifests. CI, independent review and family/history collection integration remain outstanding at authoring; no real data or official PDF use is authorized.
+
+## 2026-11-28: merged repeat-cardinality gate and chronology review branch
+PR #64 was squash-merged as `cdecba4be0fe277e2713dd61ffa1a28ceeb819c0` after all six GitHub checks succeeded (unit tests, PostgreSQL isolation, read-only IMM5476 probe on push and PR). Branch `feature/reviewed-date-chronology-gate` adds internal cross-field chronological consistency for passport, national ID, study program and birth dates; it blocks packet capture on contradictions. Tests added; new CI not verified at authoring. No official PDF compatibility, eligibility decision or real-data approval. Authoritative family/history collection review still outstanding.

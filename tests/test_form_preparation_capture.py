@@ -74,6 +74,17 @@ def test_preparation_snapshot_captures_verified_subset_only(api, monkeypatch):
     assert created.json()["manifest_evidence_field_count"] == 18
     assert created.json()["submission_supported"] is False
     with factory() as db:
+        expiry = db.query(CaseFact).filter(CaseFact.case_id == UUID(case),
+            CaseFact.field_path == "identity.passport_expiry_date").one()
+        expiry.value = "2020-01-01"
+        db.commit()
+    conflict = client.get(root + "/preview").json()
+    assert conflict["verified_subset_complete"] is False
+    assert "current_internal_manifest_unresolved" in conflict["blockers"]
+    assert client.post(root + "/packets", json={
+        "expected_sha256": conflict["snapshot_sha256"],
+        "acknowledge_internal_subset_only": True}).status_code == 409
+    with factory() as db:
         fact = db.query(CaseFact).filter(CaseFact.org_id == UUID(org),
                                        CaseFact.case_id == UUID(case)).first()
         fact.value = "Changed synthetic value"
