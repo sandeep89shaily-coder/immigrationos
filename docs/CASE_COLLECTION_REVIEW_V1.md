@@ -68,3 +68,7 @@ form support is added.
 ## Follow-up safeguards
 
 Fact insertion, ordinary review and collection correction now share a case-row lock. Historical preparation packets expose whether their stored snapshot matches the current internal snapshot without rewriting captured history. The absent-collection-field retirement endpoint supports audited retirement of previously verified facts when the associated master record or optional field is absent, requires the expected collection digest and exact live fact IDs, and leaves open issues and completeness review unresolved until separately addressed. Regression tests are included. This does not prove full concurrency safety across profile, proposal, scan and package writers; restricted-role concurrent transaction tests and independent security review remain outstanding. No real client data or official PDF output is authorized.
+
+## Consultant workspace integration
+
+The application worklist displays collection blockers and saved packet currentness. Authorized reviewer roles can record document-linked pending completeness declarations after refreshing the collection digest. The evidence screen exposes explicit replacement and absent-field retirement actions, requiring confirmation and passing the observed live fact IDs to the server. These are development UI controls, not proof of professional review or production readiness. Browser end-to-end testing, restricted-role concurrency testing and independent security review remain necessary.
