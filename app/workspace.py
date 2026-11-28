@@ -343,6 +343,75 @@ def supersede_collection_fact(org_id: UUID, case_id: UUID, fact_id: UUID,
             "open_issues_resolved_automatically": False}
 
 
+class RetireAbsentCollectionFact(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_collection_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    expected_live_fact_ids: list[UUID] = Field(min_length=1, max_length=100)
+
+
+@router.post("/cases/{case_id}/facts/{fact_id}/retire-absent-collection-field")
+def retire_absent_collection_field(org_id: UUID, case_id: UUID, fact_id: UUID,
+                                   payload: RetireAbsentCollectionFact,
+                                   db: Session = Depends(get_db),
+                                   access: OrgAccess = Depends(get_org_access)):
+    """Retire evidence only for an absent master-record field, retaining audit."""
+    from app.applicant_models import FamilyMember
+    from app.applicant_history_models import ApplicantHistory
+    from app.collection_review import FAMILY_FIELDS, case_collection_reviews
+    from app.imm5476_case_preview import scan_status_by_document
+    allow(access, REVIEW_ROLES)
+    case = lock_open_evidence_case(db, org_id, case_id)
+    fact = db.scalar(select(CaseFact).where(
+        CaseFact.org_id == org_id, CaseFact.case_id == case_id, CaseFact.id == fact_id))
+    if fact is None:
+        raise HTTPException(404, "Fact not found")
+    match = re.fullmatch(r"(family|history\.employment)\.r_([a-f0-9]{32})\.([a-z][a-z0-9_]*)",
+                         fact.field_path)
+    if match is None:
+        raise HTTPException(422, "Only stable collection record fields can be retired")
+    kind = "family" if match[1] == "family" else "employment"
+    rid, key = UUID(hex=match[2]), match[3]
+    model = FamilyMember if kind == "family" else ApplicantHistory
+    query = select(model).where(model.org_id == org_id,
+                               model.client_id == case.client_id, model.id == rid)
+    if kind == "employment":
+        query = query.where(model.kind == "employment")
+    row = db.scalar(query.with_for_update().execution_options(populate_existing=True))
+    if kind == "family" and key not in FAMILY_FIELDS:
+        raise HTTPException(422, "Unknown family field")
+    if kind == "employment" and key not in {
+        "start_date", "end_date", "employer", "position", "country", "city", "employment_status"
+    }:
+        raise HTTPException(422, "Unknown employment field")
+    if row is not None:
+        value = getattr(row, key) if kind == "family" else row.details.get(key)
+        if value is not None:
+            raise HTTPException(409, "Existing record values require replacement evidence")
+    report = next(c for c in case_collection_reviews(
+        db, case, scan_status_by_document(db, org_id, case_id)) if c["kind"] == kind)
+    if (report.get("collection_sha256") != payload.expected_collection_sha256
+            or report.get("pending_proposal_count") != 0):
+        raise HTTPException(409, "Collection changed or has unresolved proposals")
+    live = db.scalars(select(CaseFact).where(
+        CaseFact.org_id == org_id, CaseFact.case_id == case_id,
+        CaseFact.field_path == fact.field_path, CaseFact.review_status != "rejected"
+    ).order_by(CaseFact.id).with_for_update().execution_options(populate_existing=True)).all()
+    by_id = {f.id: f for f in live}
+    if (len(set(payload.expected_live_fact_ids)) != len(payload.expected_live_fact_ids)
+            or set(payload.expected_live_fact_ids) != set(by_id)):
+        raise HTTPException(409, "Live evidence changed")
+    fact = by_id.get(fact_id)
+    if fact is None or fact.review_status != "verified" or not fact.reviewed_by_sub:
+        raise HTTPException(409, "A previously reviewed fact is required")
+    fact.review_status = "rejected"
+    record_event(db, access, "fact.absent_collection_field_retired", "fact", fact.id, {
+        "case_id": str(case_id), "field_path": fact.field_path,
+        "previous_status": "verified", "collection_sha256": payload.expected_collection_sha256})
+    db.commit()
+    return {"retired_fact_id": str(fact.id), "official_form_generation_allowed": False,
+            "open_issues_resolved_automatically": False}
+
+
 @router.get("/cases/{case_id}/issues", response_model=list[IssueRead])
 def case_issues(org_id: UUID, case_id: UUID, db: Session = Depends(get_db), access: OrgAccess = Depends(get_org_access)):
     get_case(db, org_id, case_id)
