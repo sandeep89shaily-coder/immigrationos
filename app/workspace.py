@@ -8,6 +8,8 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
+from pydantic import BaseModel, ConfigDict, Field
+import re
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -261,6 +263,76 @@ def review_fact(org_id: UUID, case_id: UUID, fact_id: UUID, payload: FactReview,
     record_event(db, access, 'fact.reviewed', 'fact', fact.id, {'decision': payload.status.value})
     db.commit()
     return fact
+
+
+class CollectionFactSupersession(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    replacement_fact_id: UUID
+    expected_live_fact_ids: list[UUID] = Field(min_length=2, max_length=100)
+    reason_code: str = Field(pattern=r"^(corrected_record|updated_source|updated_collection)$")
+
+
+@router.post("/cases/{case_id}/facts/{fact_id}/supersede-collection")
+def supersede_collection_fact(org_id: UUID, case_id: UUID, fact_id: UUID,
+                              payload: CollectionFactSupersession,
+                              db: Session = Depends(get_db),
+                              access: OrgAccess = Depends(get_org_access)):
+    """Explicitly retire one reviewed collection fact; never auto-verify its replacement.
+
+    The original value, source, reviewer and review time stay on the old row.
+    An audit event records the transition and replacement ID. Open evidence
+    issues remain open until separately resolved by a professional.
+    """
+    allow(access, REVIEW_ROLES)
+    case = db.scalar(select(Case).where(
+        Case.org_id == org_id, Case.id == case_id).with_for_update())
+    if case is None:
+        raise HTTPException(404, "Case not found")
+    if case.status == "closed":
+        raise HTTPException(409, "Closed cases are read-only")
+    old = db.scalar(select(CaseFact).where(
+        CaseFact.org_id == org_id, CaseFact.case_id == case_id, CaseFact.id == fact_id))
+    if old is None:
+        raise HTTPException(404, "Fact not found")
+    path = old.field_path
+    if not re.fullmatch(
+        r"(?:repeat_collection\\.(?:family|employment)|(?:family|history\\.employment)\\.r_[a-f0-9]{32}\\.[a-z][a-z0-9_]*)", path
+    ):
+        raise HTTPException(422, "Only family and employment collection evidence is supported")
+    live = db.scalars(select(CaseFact).where(
+        CaseFact.org_id == org_id, CaseFact.case_id == case_id,
+        CaseFact.field_path == path, CaseFact.review_status != "rejected"
+    ).order_by(CaseFact.id).with_for_update().execution_options(populate_existing=True)).all()
+    by_id = {fact.id: fact for fact in live}
+    if (len(set(payload.expected_live_fact_ids)) != len(payload.expected_live_fact_ids)
+            or set(payload.expected_live_fact_ids) != set(by_id)):
+        raise HTTPException(409, "Live evidence changed; reload the case evidence")
+    old = by_id.get(fact_id)
+    replacement = by_id.get(payload.replacement_fact_id)
+    if old is None or replacement is None or old.id == replacement.id:
+        raise HTTPException(409, "Distinct active facts on the same case and field are required")
+    if any(f.review_status != "verified" or not f.reviewed_by_sub
+           for f in (old, replacement)):
+        raise HTTPException(409, "Both facts must have completed separate human reviews")
+    if replacement.document_id is None or not replacement.value.strip():
+        raise HTTPException(409, "Replacement requires a valid supporting document")
+    source = existing_document(db, org_id, case_id, replacement.document_id)
+    scan = db.scalar(select(PortalSubmission).where(
+        PortalSubmission.org_id == org_id, PortalSubmission.case_id == case_id,
+        PortalSubmission.document_id == source.id).with_for_update())
+    if scan is None or scan.scan_status != "cleared":
+        raise HTTPException(409, "Replacement source requires explicit malware clearance")
+    old.review_status = "rejected"
+    record_event(db, access, "fact.collection_superseded", "fact", old.id, {
+        "case_id": str(case_id), "field_path": path,
+        "replacement_fact_id": str(replacement.id),
+        "previous_status": "verified", "reason_code": payload.reason_code,
+    })
+    db.commit()
+    return {"superseded_fact_id": str(old.id),
+            "replacement_fact_id": str(replacement.id),
+            "official_form_generation_allowed": False,
+            "open_issues_resolved_automatically": False}
 
 
 @router.get("/cases/{case_id}/issues", response_model=list[IssueRead])
