@@ -136,3 +136,71 @@ def test_empty_collection_needs_explicit_reviewed_declaration():
     proof.case_id = uuid4()
     assert not report()["reviewed_internal_collection"]
     assert report()["official_form_supported"] is False
+
+
+def test_collection_supersession_requires_review_scope_scan_and_keeps_audit(api):
+    from app.models import AuditEvent, CaseFact, CaseIssue
+    from app.portal_models import DocumentRequest, PortalSubmission
+    from sqlalchemy import select
+    client, who, factory = api
+    org, case, _, _ = context(api, "collection-supersession")
+    root = f"/api/v1/orgs/{org}/cases/{case}"
+    doc = add_pdf(api, org, case)
+    path = "repeat_collection.family"
+    def add(value, field=path):
+        response = client.post(root + "/facts", json={
+            "field_path": field, "value": value, "document_id": doc})
+        assert response.status_code == 201, response.text
+        return response.json()["id"]
+    def verify(fid):
+        response = client.post(root + f"/facts/{fid}/review",
+                               json={"status": "verified"})
+        assert response.status_code == 200, response.text
+    old, replacement = add("a"*64), add("b"*64)
+    verify(old)
+    route = root + f"/facts/{old}/supersede-collection"
+    payload = {"replacement_fact_id": replacement,
+               "expected_live_fact_ids": [old, replacement],
+               "reason_code": "updated_collection"}
+    assert client.post(route, json=payload).status_code == 409
+    verify(replacement)
+    assert client.post(route, json=payload).status_code == 409
+    with factory() as db:
+        request = DocumentRequest(id=uuid4(), org_id=UUID(org), case_id=UUID(case),
+                                  title="Fictional source", document_type="ircc_form",
+                                  status="received", created_by_sub="test-user-a")
+        db.add(request)
+        db.flush()
+        db.add(PortalSubmission(org_id=UUID(org), case_id=UUID(case),
+                                request_id=request.id, document_id=UUID(doc),
+                                uploaded_by_sub="test-user-a", scan_status="cleared"))
+        db.commit()
+    other = add("c"*64, "repeat_collection.employment")
+    verify(other)
+    assert client.post(route, json={**payload,
+                       "replacement_fact_id": other}).status_code == 409
+    assert client.post(route, json={**payload,
+                       "expected_live_fact_ids": [old, other]}).status_code == 409
+    with factory() as db:
+        before = db.get(CaseFact, UUID(old))
+        original_review = (before.reviewed_by_sub, before.reviewed_at,
+                           before.value, before.document_id)
+    response = client.post(route, json=payload)
+    assert response.status_code == 200, response.text
+    assert response.json()["official_form_generation_allowed"] is False
+    assert client.post(route, json=payload).status_code == 409
+    with factory() as db:
+        retired = db.get(CaseFact, UUID(old))
+        assert retired.review_status == "rejected"
+        assert (retired.reviewed_by_sub, retired.reviewed_at,
+                retired.value, retired.document_id) == original_review
+        assert db.get(CaseFact, UUID(replacement)).review_status == "verified"
+        event = db.scalar(select(AuditEvent).where(
+            AuditEvent.resource_id == UUID(old),
+            AuditEvent.action == "fact.collection_superseded"))
+        assert event.details["replacement_fact_id"] == replacement
+        assert event.details["previous_status"] == "verified"
+        assert db.scalar(select(CaseIssue).where(CaseIssue.case_id == UUID(case),
+                                                CaseIssue.status == "open")) is not None
+    who["sub"] = "unassigned-outsider"
+    assert client.post(route, json=payload).status_code == 404
