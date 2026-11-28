@@ -209,8 +209,21 @@ def make_fingerprint(case_id: UUID, left: UUID, right: UUID) -> str:
     return hashlib.sha256(f'{case_id}:{min(str(left),str(right))}:{max(str(left),str(right))}'.encode()).hexdigest()
 
 
+def lock_open_evidence_case(db: Session, org_id: UUID, case_id: UUID) -> Case:
+    """Serialize evidence mutations using the same case row as supersession."""
+    case = db.scalar(select(Case).where(
+        Case.org_id == org_id, Case.id == case_id
+    ).with_for_update().execution_options(populate_existing=True))
+    if case is None:
+        raise HTTPException(404, "Case not found")
+    if case.status == "closed":
+        raise HTTPException(409, "Closed cases are read-only")
+    return case
+
+
 def insert_fact_with_conflicts(db: Session, access: OrgAccess, case_id: UUID, payload: FactCreate) -> CaseFact:
     org_id = access.org_id
+    lock_open_evidence_case(db, org_id, case_id)
     fact = CaseFact(org_id=org_id, case_id=case_id, created_by_sub=access.principal.sub,
                     **payload.model_dump())
     db.add(fact)
@@ -248,7 +261,7 @@ def add_fact(org_id: UUID, case_id: UUID, payload: FactCreate, db: Session = Dep
 def review_fact(org_id: UUID, case_id: UUID, fact_id: UUID, payload: FactReview,
                 db: Session = Depends(get_db), access: OrgAccess = Depends(get_org_access)):
     allow(access, REVIEW_ROLES)
-    ensure_case_open(db, org_id, case_id)
+    lock_open_evidence_case(db, org_id, case_id)
     fact = db.scalar(select(CaseFact).where(CaseFact.org_id == org_id, CaseFact.case_id == case_id,
                                             CaseFact.id == fact_id).with_for_update())
     if fact is None:
@@ -284,12 +297,7 @@ def supersede_collection_fact(org_id: UUID, case_id: UUID, fact_id: UUID,
     issues remain open until separately resolved by a professional.
     """
     allow(access, REVIEW_ROLES)
-    case = db.scalar(select(Case).where(
-        Case.org_id == org_id, Case.id == case_id).with_for_update())
-    if case is None:
-        raise HTTPException(404, "Case not found")
-    if case.status == "closed":
-        raise HTTPException(409, "Closed cases are read-only")
+    lock_open_evidence_case(db, org_id, case_id)
     old = db.scalar(select(CaseFact).where(
         CaseFact.org_id == org_id, CaseFact.case_id == case_id, CaseFact.id == fact_id))
     if old is None:
