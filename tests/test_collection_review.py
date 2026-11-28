@@ -204,3 +204,52 @@ def test_collection_supersession_requires_review_scope_scan_and_keeps_audit(api)
                                                 CaseIssue.status == "open")) is not None
     who["sub"] = "unassigned-outsider"
     assert client.post(route, json=payload).status_code == 404
+
+
+def test_retire_absent_collection_field_requires_current_collection_and_keeps_audit(api):
+    from app.models import AuditEvent, CaseFact
+    from sqlalchemy import select
+    client, who, factory = api
+    org, case, cid, _ = context(api, "collection-retirement")
+    root = f"/api/v1/orgs/{org}/cases/{case}"
+    relative = client.post(f"/api/v1/orgs/{org}/clients/{cid}/family", json={
+        "relationship": "child", "given_name": "Fiction", "family_name": "Example"})
+    assert relative.status_code == 201, relative.text
+    rid = UUID(relative.json()["id"])
+    doc = add_pdf(api, org, case)
+    def reviewed_fact(path):
+        added = client.post(root + "/facts", json={
+            "field_path": path, "value": "Fictional", "document_id": doc})
+        assert added.status_code == 201, added.text
+        fid = added.json()["id"]
+        verified = client.post(root + f"/facts/{fid}/review", json={"status": "verified"})
+        assert verified.status_code == 200, verified.text
+        return fid
+    present = reviewed_fact(f"family.r_{rid.hex}.given_name")
+    absent = reviewed_fact(f"family.r_{rid.hex}.citizenship")
+    report = client.get(root + "/repeat-collection-review").json()["collections"][0]
+    digest = report["collection_sha256"]
+    def retire(fid, expected, ids):
+        return client.post(root + f"/facts/{fid}/retire-absent-collection-field",
+            json={"expected_collection_sha256": expected, "expected_live_fact_ids": ids})
+    assert retire(present, digest, [present]).status_code == 409
+    assert retire(absent, "0"*64, [absent]).status_code == 409
+    assert retire(absent, digest, [absent, absent]).status_code == 409
+    result = retire(absent, digest, [absent])
+    assert result.status_code == 200, result.text
+    assert result.json()["official_form_generation_allowed"] is False
+    assert retire(absent, digest, [absent]).status_code == 409
+    with factory() as db:
+        retired = db.get(CaseFact, UUID(absent))
+        assert retired.review_status == "rejected"
+        assert retired.value == "Fictional"
+        assert retired.reviewed_by_sub
+        audit = db.scalar(select(AuditEvent).where(
+            AuditEvent.resource_id == UUID(absent),
+            AuditEvent.action == "fact.absent_collection_field_retired"))
+        assert audit.details["collection_sha256"] == digest
+    after = client.get(root + "/repeat-collection-review").json()["collections"][0]
+    assert not after["reviewed_internal_collection"]
+    assert "unmatched_collection_evidence" not in after["blockers"]
+    who["sub"] = "unassigned-outsider"
+    assert retire(absent, digest, [absent]).status_code == 404
