@@ -69,3 +69,70 @@ def test_family_link_is_pending_and_collection_review_blocks_packet(api):
     assert "repeat_collection_review_unresolved" in packet.json()["blockers"]
     who["sub"] = "unassigned-outsider"
     assert client.get(root + "/repeat-collection-review").status_code == 404
+
+
+def test_employment_review_order_independent_and_stale_proofs_fail_closed():
+    org, cid, client, did = (uuid4() for _ in range(4))
+    case = NS(org_id=org, id=cid, client_id=client, status="open")
+    doc = NS(org_id=org, case_id=cid, id=did, sha256="a"*64)
+    rows = [NS(org_id=org, client_id=client, id=uuid4(), version=1,
+               kind="employment", details={
+                   "start_date": start, "employer": employer,
+                   "position": "Synthetic tester", "country": "Fictionland",
+                   "employment_status": "employed", "end_date": None})
+            for start, employer in (("2020-01-01", "Fiction A"),
+                                    ("2023-01-01", "Fiction B"))]
+    facts = []
+    def report(records=None, pending=0):
+        return collection_review(case=case, kind="employment",
+                                 records=rows if records is None else records,
+                                 facts=facts, documents=[doc], scans={did: "cleared"},
+                                 pending_proposals=pending)
+    def add(path, value, status="verified"):
+        facts.append(NS(org_id=org, case_id=cid, id=uuid4(), field_path=path,
+                        value=value, document_id=did, review_status=status,
+                        reviewed_by_sub="fictional-reviewer" if status == "verified" else None))
+    initial = report()
+    for row in rows:
+        for key, value in row.details.items():
+            if value is not None:
+                add(f"history.employment.r_{row.id.hex}.{key}", value)
+    add(initial["review_fact_path"], initial["collection_sha256"])
+    reviewed = report()
+    assert reviewed["reviewed_internal_collection"]
+    assert reviewed["record_count"] == 2
+    assert report(list(reversed(rows))) == reviewed
+    assert not report(pending=1)["reviewed_internal_collection"]
+    assert "unmatched_collection_evidence" in report(rows[:1])["blockers"]
+    rows[0].version += 1
+    fresh = report()
+    assert "collection_declaration_stale" in fresh["blockers"]
+    # A fresh declaration must not silently override an older reviewed one.
+    # A separate audited supersession workflow is still required.
+    add(fresh["review_fact_path"], fresh["collection_sha256"])
+    assert not report()["reviewed_internal_collection"]
+
+
+def test_empty_collection_needs_explicit_reviewed_declaration():
+    org, cid, client, did = (uuid4() for _ in range(4))
+    case = NS(org_id=org, id=cid, client_id=client, status="open")
+    doc = NS(org_id=org, case_id=cid, id=did, sha256="a"*64)
+    facts = []
+    def report():
+        return collection_review(case=case, kind="employment", records=[],
+                                 facts=facts, documents=[doc], scans={did: "cleared"})
+    initial = report()
+    assert initial["record_count"] == 0
+    assert not initial["reviewed_internal_collection"]
+    proof = NS(org_id=org, case_id=cid, id=uuid4(),
+               field_path=initial["review_fact_path"],
+               value=initial["collection_sha256"], document_id=did,
+               review_status="pending", reviewed_by_sub=None)
+    facts.append(proof)
+    assert not report()["reviewed_internal_collection"]
+    proof.review_status = "verified"
+    proof.reviewed_by_sub = "fictional-reviewer"
+    assert report()["reviewed_internal_collection"]
+    proof.case_id = uuid4()
+    assert not report()["reviewed_internal_collection"]
+    assert report()["official_form_supported"] is False
