@@ -10,6 +10,8 @@ async function renderPackage(){
  S.activeRequirements=requirements;
  const prep=pkg.initialized?await api(q()+'/cases/'+encodeURIComponent(S.caseId)+'/form-preparation/preview'):null;
  S.activeFormPreparation=prep;
+ const prepPackets=prep?await api(q()+'/cases/'+encodeURIComponent(S.caseId)+'/form-preparation/packets'):[];
+
  const hasRepresentativeForm=pkg.initialized&&pkg.forms.some(form=>form.code==='IMM5476');
  const repPreview=hasRepresentativeForm?await api(
    q()+'/cases/'+encodeURIComponent(S.caseId)+'/ircc/IMM5476/preparation'):null;
@@ -77,6 +79,27 @@ async function renderPackage(){
  }
  if(prep.blockers.length)body+='<p class="warning-text">Blocked: '+prep.blockers.map(x=>h(x.replaceAll('_',' '))).join(', ')+'</p>';
  body+=btn('Capture verified internal preparation packet','pkg:capture-preparation','smallbtn'+(prep.verified_subset_complete?'':' muted'));
+
+ body+='<h3>Family and employment evidence review</h3>';
+ body+='<p class="meta">Internal collection checks only. An empty or unreviewed collection does not establish completeness.</p>';
+ const collections=prep.repeat_collection_reviews||[];
+ if(!collections.length)body+='<p class="meta">No active collection review recorded.</p>';
+ for(const collection of collections){
+   body+='<div class="item-row"><div style="flex:1;min-width:0"><strong>'+h(collection.kind)+'</strong>'+
+     '<div class="meta">Records: '+h(collection.record_count??'unavailable')+
+     ' · Pending client proposals: '+h(collection.pending_proposal_count??'unavailable')+'</div>'+
+     (collection.blockers?.length?'<div class="warning-text">'+collection.blockers.map(x=>h(x.replaceAll('_',' '))).join(', ')+'</div>':'')+
+     '</div>'+chip(collection.reviewed_internal_collection?'reviewed':'review_required')+'</div>';
+ }
+ body+='<h3>Saved internal preparation packets</h3>';
+ if(!prepPackets.length)body+='<p class="meta">No internal packets captured.</p>';
+ for(const packet of prepPackets){
+   const current=packet.matches_current_snapshot===true&&packet.current_internal_review_clear===true;
+   body+='<div class="item-row"><div style="flex:1"><strong>'+h(packet.form_code)+'</strong> · '+h(packet.id.slice(0,8))+
+     '<div class="meta">'+h(d(packet.created_at))+' · Historical snapshot retained</div></div>'+
+     chip(current?'current':'review_required')+'</div>';
+ }
+ body+='<p class="meta">A current internal snapshot is not an official completed form. Outdated packets must not be reused.</p>';
  body+='<h3>Supporting evidence worklist</h3>';
  body+='<div class="callout">These are the existing, non-exhaustive document requirements for this study-permit route. Conditional items still require an RCIC applicability decision.</div>';
  for(const req of requirements.requirements){
