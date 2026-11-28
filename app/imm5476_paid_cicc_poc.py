@@ -119,6 +119,12 @@ def full_pdf_name(path: tuple[tuple[str, int], ...]) -> str:
 
 def populate_fictional_dataset(root: ET.Element) -> None:
     """Set only observed text and two appointment controls; do not touch declarations."""
+    _populate_dataset(root, FICTIONAL_VALUES)
+
+
+def _populate_dataset(root: ET.Element, values: dict[str, str]) -> None:
+    if set(values) != set(TEXT_PATHS):
+        raise ValueError("Exact observed text field set required")
     for key, path in TEXT_PATHS.items():
         target = node(root, path)
         if (target.text or "").strip():
@@ -130,7 +136,7 @@ def populate_fictional_dataset(root: ET.Element) -> None:
                 target.remove(child)
         elif len(target):
             raise ValueError("Unexpected nested text field structure")
-        target.text = FICTIONAL_VALUES[key]
+        target.text = values[key]
     for path in RADIO_PATHS.values():
         target = node(root, path)
         if len(target) or (target.text or "").strip():
@@ -146,6 +152,10 @@ def populate_fictional_dataset(root: ET.Element) -> None:
 
 
 def serialize_vendor_safe_xdp(dataset: ET.Element) -> bytes:
+    return _serialize_dataset(dataset, FICTIONAL_VALUES)
+
+
+def _serialize_dataset(dataset: ET.Element, values: dict[str, str]) -> bytes:
     # Serialize the XFA dataset packet *in isolation* so its xmlns:xfa and
     # xmlns:html declarations are physically on the packet. Vendor SDKs can
     # re-export that packet without inheriting namespaces from the XDP root.
@@ -165,7 +175,7 @@ def serialize_vendor_safe_xdp(dataset: ET.Element) -> bytes:
     if child.tag != f"{{{_XFA}}}datasets":
         raise ValueError("Expected XFA datasets packet")
     for key, path in TEXT_PATHS.items():
-        if node(child, path).text != FICTIONAL_VALUES[key]:
+        if node(child, path).text != values[key]:
             raise ValueError("XFA roundtrip mismatch: " + key)
     for path in RADIO_PATHS.values():
         if node(child, path).text != "1":
@@ -175,6 +185,10 @@ def serialize_vendor_safe_xdp(dataset: ET.Element) -> bytes:
 
 def generate_fictional_paid_cicc_xdp(raw_original: bytes) -> bytes:
     """Generate data-only XDP from exact official PDF. Never mutates the PDF."""
+    return _generate_xdp(raw_original, FICTIONAL_VALUES)
+
+
+def _generate_xdp(raw_original: bytes, values: dict[str, str]) -> bytes:
     if len(raw_original) > 12 * 1024 * 1024 or sha256(raw_original).hexdigest() != SOURCE_SHA256:
         raise ValueError("Unapproved government form revision")
     reader = PdfReader(BytesIO(raw_original), strict=True)
@@ -191,8 +205,30 @@ def generate_fictional_paid_cicc_xdp(raw_original: bytes) -> bytes:
             raise ValueError("Observed radio control changed")
     original = _find_xfa_packet(reader, "datasets").get_object().get_data()
     parsed = _parse_xml(original)
-    populate_fictional_dataset(parsed)
-    return serialize_vendor_safe_xdp(parsed)
+    _populate_dataset(parsed, values)
+    return _serialize_dataset(parsed, values)
+
+
+def generate_verified_fictional_xdp(raw_original: bytes, *, org_id, case,
+                                    facts, documents, scans, open_issue_count: int,
+                                    expected_snapshot_sha256: str, today=None) -> bytes:
+    """Offline regression bridge. Only the fixed fictional fixture is accepted.
+
+    Rebuild the evidence preview from sources, not a caller-supplied report.
+    No route, external vendor call, PDF mutation or real-data export.
+    """
+    from app.imm5476_case_preview import build_preview
+    report = build_preview(org_id=org_id, case=case, facts=facts,
+                           documents=documents, scan_status=scans,
+                           open_issue_count=open_issue_count, today=today)
+    if report["snapshot_sha256"] != expected_snapshot_sha256:
+        raise ValueError("Evidence snapshot changed")
+    if not report["internal_data_bridge_ready"]:
+        raise ValueError("Verified scenario evidence incomplete or blocked")
+    values = {row["key"]: row["value"] for row in report["fields"]}
+    if values != FICTIONAL_VALUES:
+        raise ValueError("Only the fixed fictional fixture is permitted")
+    return _generate_xdp(raw_original, values)
 
 
 def main() -> None:
