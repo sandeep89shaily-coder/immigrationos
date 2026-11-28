@@ -208,7 +208,11 @@ def list_packets(org_id: UUID, case_id: UUID, db: Session = Depends(get_db),
         FormPreparationPacket.case_id == case_id
     ).order_by(FormPreparationPacket.created_at.desc(),
                FormPreparationPacket.id.desc()).limit(MAX_SNAPSHOTS)).all()
-    return [_view(p) for p in packets]
+    current = _render_snapshot(db, org_id, case_id)
+    return [{**_view(p),
+             "matches_current_snapshot": p.snapshot_sha256 == current["snapshot_sha256"],
+             "current_internal_review_clear": current["verified_subset_complete"]}
+            for p in packets]
 
 
 @router.post("/packets", status_code=201)
