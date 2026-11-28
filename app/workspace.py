@@ -296,7 +296,7 @@ def supersede_collection_fact(org_id: UUID, case_id: UUID, fact_id: UUID,
         raise HTTPException(404, "Fact not found")
     path = old.field_path
     if not re.fullmatch(
-        r"(?:repeat_collection\\.(?:family|employment)|(?:family|history\\.employment)\\.r_[a-f0-9]{32}\\.[a-z][a-z0-9_]*)", path
+        r"(?:repeat_collection\.(?:family|employment)|(?:family|history\.employment)\.r_[a-f0-9]{32}\.[a-z][a-z0-9_]*)", path
     ):
         raise HTTPException(422, "Only family and employment collection evidence is supported")
     live = db.scalars(select(CaseFact).where(
