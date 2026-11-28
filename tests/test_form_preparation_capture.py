@@ -73,6 +73,9 @@ def test_preparation_snapshot_captures_verified_subset_only(api, monkeypatch):
     assert created.json()["manifest_evidence_sha256"] == data["manifest_evidence_sha256"]
     assert created.json()["manifest_evidence_field_count"] == 18
     assert created.json()["submission_supported"] is False
+    listed = client.get(root + "/packets").json()
+    assert listed[0]["matches_current_snapshot"] is True
+    assert listed[0]["current_internal_review_clear"] is True
     with factory() as db:
         expiry = db.query(CaseFact).filter(CaseFact.case_id == UUID(case),
             CaseFact.field_path == "identity.passport_expiry_date").one()
@@ -97,6 +100,9 @@ def test_preparation_snapshot_captures_verified_subset_only(api, monkeypatch):
     persisted = client.get(root + "/packets").json()
     assert len(persisted) == 1
     assert persisted[0]["snapshot_sha256"] == data["snapshot_sha256"]
+    assert persisted[0]["matches_current_snapshot"] is False
+    assert persisted[0]["current_internal_review_clear"] is False
+    assert persisted[0]["verified_subset_complete"] is True
     with factory() as db:
         assert db.query(FormPreparationPacket).count() == 1
 
