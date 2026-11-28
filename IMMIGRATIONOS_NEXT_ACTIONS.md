@@ -35,3 +35,7 @@ Review `feature/preparation-manifest-resolver-gate`; run unit, PostgreSQL-isolat
 2. Cross-field validation for chronology (passport validity, education dates), unresolved conditional assertions and source revision freshness; retain fail-closed capture semantics.
 3. Complete one revision-pinned official IRCC form field inventory and independent PDF engine SaaS-license and Adobe/IRCC validation gates. Until then zero official validated outputs.
 4. Broaden case-document package + RCIC sign-off with case-bound immutable provenance and restricted-role PostgreSQL tests.
+
+## 2026-11-28 review branch: repeat-cardinality evidence gate
+- Review `feature/reviewed-repeat-cardinality-gate`: active repeat counts require a case-bound verified, scan-cleared `repeat_cardinality.<section>` fact; reject out-of-count indexed evidence and contradictory inactive declarations. Count source digest is bound to the snapshot. This is a kernel-level internal convention, not yet linked to authoritative family/history collection review or exposed in the study permit manifests.
+- Check CI, then design explicit professional collection-completeness review and immutable record identities before wiring repeated sections into case preparation. Next: chronology and revision freshness. No official PDF output or live data.
