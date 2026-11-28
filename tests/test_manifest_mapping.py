@@ -57,6 +57,7 @@ def test_verified_conditional_yes_and_repeated_sections_have_traceable_names():
         ("history.has_employment", "yes"),
         ("history.employer.items.0", "Company A"),
         ("history.employer.items.1", "Company B"),
+        ("repeat_cardinality.history", "2"),
     ]:
         add(path, value)
     packet = resolve(manifest(), org, case, docs, facts, scans, {"history": 2})
@@ -112,8 +113,14 @@ def test_active_repeat_requires_explicit_count_and_all_instance_evidence():
         resolve(manifest(), org, case, docs, facts, scans)
     with pytest.raises(FormMappingBlocked, match="Affirmative repeat declaration"):
         resolve(manifest(), org, case, docs, facts, scans, {"history": 0})
+    with pytest.raises(FormMappingBlocked, match="cardinality evidence unresolved"):
+        resolve(manifest(), org, case, docs, facts, scans, {"history": 2})
+    add("repeat_cardinality.history", "2")
     with pytest.raises(FormMappingBlocked, match="Missing or contradictory"):
         resolve(manifest(), org, case, docs, facts, scans, {"history": 2})
+    with pytest.raises(FormMappingBlocked, match="disagrees with reviewed cardinality"):
+        resolve(manifest(), org, case, docs, facts, scans, {"history": 1})
+    facts[-1].value = "1"
     packet = resolve(manifest(), org, case, docs, facts, scans, {"history": 1})
     assert packet.resolved.values["history__employer__0"] == "Company A"
     with pytest.raises(FormMappingBlocked, match="repeat declarations"):
@@ -147,3 +154,49 @@ def test_condition_controller_source_change_invalidates_snapshot():
     subsequent = resolve(manifest(), org, case, docs, facts, scans)
     assert initial.resolved.source_sha256 == subsequent.resolved.source_sha256
     assert initial.snapshot_sha256 != subsequent.snapshot_sha256
+
+def test_cardinality_must_be_reviewed_cleared_and_fingerprint_bound():
+    org, case, docs, facts, scans, add = fixture()
+    for path, value in [
+        ("identity.given_name", "Sample"),
+        ("identity.has_alias", "no"),
+        ("history.has_employment", "yes"),
+        ("history.employer.items.0", "Company A"),
+    ]:
+        add(path, value)
+    add("repeat_cardinality.history", "1", scan="quarantined")
+    with pytest.raises(FormMappingBlocked, match="cleared malware"):
+        resolve(manifest(), org, case, docs, facts, scans, {"history": 1})
+    scans[facts[-1].document_id] = "cleared"
+    facts[-1].review_status = "pending"
+    with pytest.raises(FormMappingBlocked, match="human-verified"):
+        resolve(manifest(), org, case, docs, facts, scans, {"history": 1})
+    facts[-1].review_status = "verified"
+    initial = resolve(manifest(), org, case, docs, facts, scans, {"history": 1})
+    docs[-1].sha256 = "a" * 64
+    changed = resolve(manifest(), org, case, docs, facts, scans, {"history": 1})
+    assert changed.resolved.source_sha256 == initial.resolved.source_sha256
+    assert changed.snapshot_sha256 != initial.snapshot_sha256
+    add("repeat_cardinality.history", "2")
+    with pytest.raises(FormMappingBlocked, match="contradictory"):
+        resolve(manifest(), org, case, docs, facts, scans, {"history": 1})
+
+
+def test_cannot_omit_indexed_records_or_hide_them_under_inactive_parent():
+    org, case, docs, facts, scans, add = fixture()
+    for path, value in [
+        ("identity.given_name", "Sample"),
+        ("identity.has_alias", "no"),
+        ("history.has_employment", "yes"),
+        ("repeat_cardinality.history", "1"),
+        ("history.employer.items.0", "Company A"),
+        ("history.employer.items.1", "Company B"),
+    ]:
+        add(path, value)
+    with pytest.raises(FormMappingBlocked, match="outside declared count"):
+        resolve(manifest(), org, case, docs, facts, scans, {"history": 1})
+    facts[2].value = "no"
+    with pytest.raises(FormMappingBlocked, match="Inactive repeat"):
+        resolve(manifest(), org, case, docs, facts, scans, {"history": 1})
+    with pytest.raises(FormMappingBlocked, match="outside declared count"):
+        resolve(manifest(), org, case, docs, facts, scans)

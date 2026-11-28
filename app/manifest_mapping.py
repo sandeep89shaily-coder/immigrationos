@@ -9,7 +9,7 @@ import json
 from typing import Iterable, Mapping
 from uuid import UUID
 
-from app.form_manifest import FormManifest, expand_manifest
+from app.form_manifest import FormManifest, evaluate_condition, expand_manifest
 from app.form_mapping import FormMappingBlocked, ResolvedFieldPacket, resolve_verified_form_fields
 
 
@@ -37,8 +37,9 @@ def resolve_manifest_evidence(
     Every condition parent is independently resolved through the same case-scoped,
     human-reviewed and scan-cleared evidence gate as the final mapped values.
     Unknown conditions or repeat counts block rather than silently omit fields.
-    Supplied repeat counts are *explicit caller assertions*, not independently
-    verified family cardinality; RCIC review is still mandatory.
+    An active repeat requires a separate reviewed, scan-cleared count fact at
+    repeat_cardinality.<section key>. The caller count must match that evidence.
+    This is an internal review convention, not proof of real-world completeness.
     """
     facts = tuple(facts)
     documents = tuple(documents)
@@ -83,6 +84,49 @@ def resolve_manifest_evidence(
     except ValueError as exc:
         raise FormMappingBlocked("Invalid manifest repeat declarations: " + str(exc)) from exc
 
+    # Validate cardinality independently of individual displayed record fields.
+    # No active repeat may be truncated by a caller choosing a smaller count.
+    count_map: dict[str, str] = {}
+    for section in manifest.sections:
+        if not section.repeatable:
+            continue
+        section_state = evaluate_condition(section.condition, verified_conditions)
+        if section_state == "unresolved":
+            raise FormMappingBlocked("Manifest section applicability/count unresolved")
+        count = (repeats or {}).get(section.key)
+        if section_state == "inactive":
+            if count not in (None, 0):
+                raise FormMappingBlocked("Inactive repeat section cannot declare records")
+            limit = 0
+        else:
+            if count is None:
+                raise FormMappingBlocked("Manifest section applicability/count unresolved")
+            count_map[section.key] = f"repeat_cardinality.{section.key}"
+            limit = count
+        # Do not silently omit indexed evidence outside the declared collection.
+        prefixes = tuple(f"{field.canonical_path}.items." for field in section.fields)
+        for fact in facts:
+            for prefix in prefixes:
+                if not fact.field_path.startswith(prefix):
+                    continue
+                index = fact.field_path[len(prefix):]
+                if index not in {str(i) for i in range(limit)}:
+                    raise FormMappingBlocked("Indexed repeat evidence outside declared count")
+
+    cardinality_evidence_sha256: str | None = None
+    if count_map:
+        try:
+            count_packet = resolve_verified_form_fields(
+                org_id=org_id, case_id=case_id,
+                field_to_canonical=count_map, facts=facts, documents=documents,
+                scan_status_by_document=scan_status_by_document)
+        except FormMappingBlocked as exc:
+            raise FormMappingBlocked("Repeat cardinality evidence unresolved: " + str(exc)) from exc
+        for key in count_map:
+            if count_packet.values[key] != str((repeats or {})[key]):
+                raise FormMappingBlocked("Repeat count disagrees with reviewed cardinality")
+        cardinality_evidence_sha256 = count_packet.source_sha256
+
     field_map: dict[str, str] = {}
     for section in sections:
         if section["state"].startswith("unresolved"):
@@ -119,6 +163,8 @@ def resolve_manifest_evidence(
         "condition_evidence_sha256": condition_evidence_sha256,
         "explicit_repeats": dict(sorted((repeats or {}).items())),
     }
+    if cardinality_evidence_sha256 is not None:
+        identity["cardinality_evidence_sha256"] = cardinality_evidence_sha256
     digest = sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False,
                               separators=(",", ":")).encode("utf-8")).hexdigest()
     return ManifestEvidencePacket(

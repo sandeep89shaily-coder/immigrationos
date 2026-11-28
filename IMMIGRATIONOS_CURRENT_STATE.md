@@ -28,3 +28,6 @@ PR #62 passed unit, PostgreSQL isolation and read-only probe checks and was squa
 
 ## Verified 2026-11-11 integration result
 PR #63 (`feature/preparation-manifest-resolver-gate`) passed unit tests, PostgreSQL-isolation and IMM5476 read-only probe CI checks on head `3c325435fc98d88b357172a107807640adcb5505` and was squash-merged into `main` as `44fbaab106b412e780e15d68f00ccc5c64632f63`. The 24-field internal study-permit preparation capture now checks the independently resolved versioned manifest and saves a provenance fingerprint plus internally resolved field count. Earlier statements calling this branch pending are superseded. Official IRCC PDF generation, filing and commercial licensing remain unapproved.
+
+## 2026-11-28 review branch (not merged)
+Based on main `eeee20296ac45a4d1351e48cabad1aeff762475d`, branch `feature/reviewed-repeat-cardinality-gate` proposes a reviewed document-backed repeat count and contradiction checks in the internal resolver, with synthetic regression cases. No active repeated section is added to registered study-permit manifests. CI, independent review and family/history collection integration remain outstanding at authoring; no real data or official PDF use is authorized.
