@@ -162,6 +162,27 @@ def build_preview(
         blocked.append("source_review_stale")
     if not all_fields_verified:
         blocked.append("observed_fields_unresolved")
+    # A selected research scenario is not evidence that the applicant actually
+    # appointed a paid CICC representative. Resolve these choices separately.
+    choices = []
+    for key, canonical, expected in (
+        ("operation", "representation.operation", "appoint"),
+        ("representative_type", "representation.representative_type", "paid_cicc"),
+    ):
+        state = _field_status(key, [f for f in scope_facts
+                                    if f.field_path == canonical], docs, scan_status)
+        if state["status"] == "verified_source_value" and state["value"] != expected:
+            state = {**state, "status": "scenario_mismatch", "value": None,
+                     "evidence_ids": [], "document_ids": [], "source_hashes": []}
+        choices.append({"key": key, "canonical_path": canonical, **state})
+    choices_verified = all(row["status"] == "verified_source_value" for row in choices)
+    if not choices_verified:
+        blocked.append("representative_scenario_evidence_unresolved")
+    # This additional gate is for a future experimental data bridge only.
+    # Historical partial checkpoints remain permitted by the existing API.
+    internal_bridge_ready = (
+        all_fields_verified and choices_verified and not blocked
+    )
     # The known experiment has 21 text and 2 radio controls; it omits
     # declarations, variants, supplementary fields and professional review.
     blocked.extend(["complete_form_mapping_unverified",
@@ -182,6 +203,9 @@ def build_preview(
         "observed_text_fields": 21,
         "verified_text_fields": sum(f["status"] == "verified_source_value" for f in fields),
         "observed_radio_choices": ["appoint", "paid_cicc"],
+        "scenario_choice_evidence": choices,
+        "verified_scenario_choices": choices_verified,
+        "internal_data_bridge_ready": internal_bridge_ready,
         "verified_observed_subset": all_fields_verified,
         "verified_source_fingerprint": source_fingerprint,
         "open_evidence_issues": open_issue_count,

@@ -99,7 +99,19 @@ async function renderTasks(){const tasks=await api(q()+'/tasks?status=all');cons
 async function renderAudit(){const events=await api(q()+'/audit');const rows=events.map(e=>`<tr><td>${d(e.occurred_at)}</td><td><strong>${h(e.action.replaceAll('.',' · '))}</strong></td><td>${h(e.resource_type)}</td><td>${h(e.actor_sub.slice(0,22))}</td></tr>`);$('mainContent').innerHTML=`${page('Audit history','Metadata-only actions, timestamped and attributed.')}${panel('Latest activity',table(['Date','Action','Resource','Actor'],rows))}`}
 function keyValue(label,value){return `<div class="item-row"><div style="flex:1"><div class="meta">${h(label)}</div><div class="item-title">${h(value||'—')}</div></div></div>`}
 function gateWidget(r){return `<div class="gate ${r.review_gate==='operational_checks_clear'?'clear':''}"><strong>${r.review_gate==='operational_checks_clear'?'✓ Operational checks clear':'⚠ Professional review required'}</strong><div class="small" style="margin-top:6px">This is NOT an eligibility or government submission decision.</div>${r.reasons.length?`<ul>${r.reasons.map(x=>`<li>${h(x)}</li>`).join('')}</ul>`:''}</div>`}
-function factItem(f){return `<div class="item-row"><div class="bullet">◇</div><div style="flex:1;min-width:0"><div class="meta">${h(f.field_path)}</div><div class="item-title">${h(f.value)}</div>${f.source_excerpt?`<div class="evidence-preview">${h(f.source_excerpt)}</div>`:''}<div class="meta">${f.document_id?'Source document linked':'Client-reported / source not linked'} ${f.source_page?' · page '+f.source_page:''}</div></div><div class="push">${chip(f.review_status)}${f.review_status==='pending'?`<div style="margin-top:8px">${btn('Verify','verifyFact:'+f.id,'smallbtn')} ${btn('Reject','rejectFact:'+f.id,'smallbtn')}</div>`:''}</div></div>`}
+function collectionFactKind(path){
+ const m=/^(repeat_collection\.(family|employment)|(family|history\.employment)\.r_[a-f0-9]{32}\.[a-z][a-z0-9_]*)$/.exec(path);
+ return m?(m[2]||(m[3]==='family'?'family':'employment')):null;
+}
+function collectionFactControls(f){
+ if(f.review_status!=='verified'||!collectionFactKind(f.field_path)||
+    !['owner','admin','consultant'].includes(S.orgs.find(o=>o.id===S.org)?.role))return '';
+ const peers=(S.data.facts||[]).filter(x=>x.id!==f.id&&x.field_path===f.field_path&&x.review_status==='verified'&&x.document_id);
+ return '<div style="margin-top:8px">'+
+   (peers.length?btn('Replace evidence','replaceCollectionFact:'+f.id,'smallbtn'):'')+
+   (!f.field_path.startsWith('repeat_collection.')?btn('Retire absent field','retireCollectionFact:'+f.id,'smallbtn'):'')+'</div>';
+}
+function factItem(f){return `<div class="item-row"><div class="bullet">◇</div><div style="flex:1;min-width:0"><div class="meta">${h(f.field_path)}</div><div class="item-title">${h(f.value)}</div>${f.source_excerpt?`<div class="evidence-preview">${h(f.source_excerpt)}</div>`:''}<div class="meta">${f.document_id?'Source document linked':'Client-reported / source not linked'} ${f.source_page?' · page '+f.source_page:''}</div></div><div class="push">${chip(f.review_status)}${f.review_status==='pending'?`<div style="margin-top:8px">${btn('Verify','verifyFact:'+f.id,'smallbtn')} ${btn('Reject','rejectFact:'+f.id,'smallbtn')}</div>`:''}${collectionFactControls(f)}</div></div>`}
 function docItem(doc){return `<div class="item-row"><div class="bullet">▤</div><div style="flex:1"><div class="item-title">${h(doc.filename)}</div><div class="meta">${h(doc.document_type)} · ${(doc.size_bytes/1024).toFixed(0)} KB · SHA-256 ${h(doc.sha256.slice(0,12))}…</div></div><div class="push">${btn('Extract','extractDoc:'+doc.id,'smallbtn')} ${S.config.ai_enabled?btn('AI review','aiDoc:'+doc.id,'smallbtn'):''} ${btn('Download','downloadDoc:'+doc.id,'smallbtn')}</div></div>`}
 async function renderCase(){const [cases,clients,tasks,issues,facts,docs,readiness,suggestions]=await Promise.all([
  api(q()+'/cases?limit=100'),api(q()+'/clients?limit=100'),api(q()+`/cases/${S.caseId}/tasks`),api(q()+`/cases/${S.caseId}/issues`),
@@ -449,6 +461,7 @@ if(action==='seedDemo'){if(!confirm('Create fictional demonstration clients, cas
  }
  if(command==='scanSubmission'){const result=await api(q()+`/cases/${S.caseId}/portal/submissions/${id}/scan`,{method:'POST'});await render();return toast('Scan result: '+result.scan_status)}
  if(command==='completeTask'){await api(q()+`/cases/${S.caseId}/tasks/${id}/complete`,{method:'POST'});await render();return toast('Task marked complete')}
+ if(command==='replaceCollectionFact'||command==='retireCollectionFact')return await collectionCorrection(id,command==='retireCollectionFact');
  if(command==='verifyFact'||command==='rejectFact'){
  const decision=command==='verifyFact'?'verified':'rejected';
  if(!confirm(`Record this fact as ${decision}? This is an audited human decision.`))return;
@@ -456,3 +469,35 @@ if(action==='seedDemo'){if(!confirm('Create fictional demonstration clients, cas
  }
  }catch(err){fail(err)}}
 window.addEventListener('DOMContentLoaded',init);
+
+
+async function collectionCorrection(id, retire){
+ const caseId=S.caseId, orgRoot=q(), root=orgRoot+'/cases/'+encodeURIComponent(caseId);
+ const facts=await api(root+'/facts');
+ const old=facts.find(x=>x.id===id);
+ if(!old||old.review_status!=='verified'||!collectionFactKind(old.field_path))return toast('Reload the evidence list.');
+ const live=facts.filter(x=>x.field_path===old.field_path&&x.review_status!=='rejected');
+ const ids=live.map(x=>x.id);
+ const candidates=live.filter(x=>x.id!==id&&x.review_status==='verified'&&x.document_id);
+ let review=null;
+ if(retire){
+   if(old.field_path.startsWith('repeat_collection.'))return toast('Collection declarations require a replacement.');
+   review=(await api(root+'/repeat-collection-review')).collections.find(x=>x.kind===collectionFactKind(old.field_path));
+   if(!review?.collection_sha256||review.pending_proposal_count!==0)return toast('Resolve collection proposals and reload.');
+ }else if(!candidates.length)return toast('Record and independently verify replacement evidence first.');
+ modal('<h2>'+ (retire?'Retire absent record evidence':'Replace reviewed evidence')+'</h2>'+
+   '<p>'+h(old.field_path)+' · '+h(old.value)+'</p>'+
+   '<p>The old record and audit history are retained. Open issues remain unresolved. The server checks case scope and current evidence before accepting the action.</p><form>'+
+   (retire?'<p>Only use this for a field no longer present in the master record. A new collection review may still be required.</p>':
+     selectField('replacement','Verified replacement',candidates.map(x=>[x.id,x.value+' · '+x.id.slice(0,8)]))+
+     selectField('reason','Correction reason',[['corrected_record','Corrected record'],['updated_source','Updated source'],['updated_collection','Updated collection']]))+
+   '<label><input type="checkbox" name="confirmed" required> I reviewed the original evidence and the current record.</label>'+
+   actions(retire?'Retire evidence':'Replace evidence')+'</form>',async form=>{
+     if(!form.querySelector('[name=confirmed]').checked)throw new Error('Confirmation required');
+     if(S.caseId!==caseId||q()!==orgRoot)throw new Error('Case changed; reopen review');
+     const v=values(form);
+     await api(root+'/facts/'+encodeURIComponent(id)+(retire?'/retire-absent-collection-field':'/supersede-collection'),{
+       method:'POST',body:retire?{expected_collection_sha256:review.collection_sha256,expected_live_fact_ids:ids}:
+         {replacement_fact_id:v.replacement,expected_live_fact_ids:ids,reason_code:v.reason}});
+   });
+}

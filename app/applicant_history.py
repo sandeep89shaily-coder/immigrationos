@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.access import OrgAccess, WRITE_ROLES, allow, get_org_access
 from app.applicant_history_models import ApplicantHistory
+from app.applicant_models import FamilyMember
 from app.db import get_db
 from app.main import record_event
 from app.models import Case, Client, CaseFact, CaseDocument
@@ -236,3 +237,46 @@ def link_history_evidence(org_id: UUID, case_id: UUID, record_id: UUID, field_ke
     return {"fact_id": str(fact.id), "field_path": path,
             "review_status": "pending", "document_id": str(source.id),
             "automatic_verification": False}
+
+
+@router.get("/cases/{case_id}/repeat-collection-review")
+def repeat_collection_review(org_id: UUID, case_id: UUID,
+                             db: Session = Depends(get_db),
+                             access: OrgAccess = Depends(get_org_access)):
+    from app.collection_review import case_collection_reviews
+    from app.imm5476_case_preview import scan_status_by_document
+    allow(access, WRITE_ROLES)
+    case = db.scalar(select(Case).where(Case.org_id == org_id, Case.id == case_id))
+    if case is None:
+        raise HTTPException(404, "Case not available")
+    return {"case_id": str(case_id), "collections": case_collection_reviews(
+        db, case, scan_status_by_document(db, org_id, case_id)),
+        "official_form_generation_allowed": False}
+
+
+@router.post("/cases/{case_id}/family/{record_id}/fields/{field_key}/evidence", status_code=201)
+def link_family_evidence(org_id: UUID, case_id: UUID, record_id: UUID, field_key: str,
+                         payload: HistoryEvidenceLink, db: Session = Depends(get_db),
+                         access: OrgAccess = Depends(get_org_access)):
+    from app.collection_review import FAMILY_FIELDS
+    allow(access, WRITE_ROLES)
+    case = ensure_case_open(db, org_id, case_id)
+    row = db.scalar(select(FamilyMember).where(
+        FamilyMember.org_id == org_id, FamilyMember.client_id == case.client_id,
+        FamilyMember.id == record_id))
+    if row is None or field_key not in FAMILY_FIELDS:
+        raise HTTPException(404, "Family field not available")
+    value = getattr(row, field_key)
+    if not isinstance(value, str) or not value.strip():
+        raise HTTPException(404, "Family field not available")
+    source = existing_document(db, org_id, case_id, payload.document_id)
+    path = f"family.r_{row.id.hex}.{field_key}"
+    fact = insert_fact_with_conflicts(db, access, case_id, FactCreate(
+        field_path=path, value=value, document_id=source.id,
+        source_page=payload.source_page, source_excerpt=payload.source_excerpt))
+    record_event(db, access, "applicant.family_evidence_linked", "case", case_id,
+                 {"record_id": str(record_id), "field_key": field_key,
+                  "fact_id": str(fact.id)})
+    db.commit()
+    return {"fact_id": str(fact.id), "field_path": path, "review_status": "pending",
+            "document_id": str(source.id), "automatic_verification": False}

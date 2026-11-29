@@ -21,6 +21,7 @@ from app.form_evidence_coverage import reviewed_subset_report
 from app.form_manifest import MANIFESTS
 from app.manifest_mapping import resolve_manifest_evidence
 from app.form_mapping import FormMappingBlocked
+from app.collection_review import case_collection_reviews
 from app.ircc_registry import REGISTRY
 from app.main import record_event
 from app.models import Case, CaseDocument, CaseFact, CaseIssue
@@ -138,6 +139,10 @@ def _render_snapshot(db, org_id, case_id):
             mapping_resolved_field_count = len(mapping.field_to_canonical)
             if mapping.manifest_sha256 != coverage["manifest_sha256"]:
                 blocked.append("manifest_evidence_revision_mismatch")
+    collections = case_collection_reviews(db, case, scans, facts=facts, documents=docs)
+    active_collections = [c for c in collections if c["has_collection_activity"]]
+    if any(not c["reviewed_internal_collection"] for c in active_collections):
+        blocked.append("repeat_collection_review_unresolved")
     data = {"case_id": str(case_id), "package_id": str(pkg.id),
             "form_code": source.code, "source_revision": source.revision_label,
             "source_observed_on": source.last_checked.isoformat(),
@@ -151,6 +156,7 @@ def _render_snapshot(db, org_id, case_id):
             "manifest_verified_field_count": coverage["verified_preview_field_count"],
             "manifest_unresolved_condition_count": sum(
                 x["status"] == "unresolved_condition" for x in coverage["fields"]),
+            "repeat_collection_reviews": active_collections,
             "blockers": sorted(set(blocked))}
     digest = hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True,
                                        separators=(",", ":")).encode("utf-8")).hexdigest()
@@ -176,6 +182,7 @@ def _view(packet):
             "manifest_evidence_field_count": packet.field_snapshot.get("manifest_evidence_field_count"),
             "manifest_field_count": packet.field_snapshot.get("manifest_field_count"),
             "manifest_verified_field_count": packet.field_snapshot.get("manifest_verified_field_count"),
+            "repeat_collection_reviews": packet.field_snapshot.get("repeat_collection_reviews", []),
             "blockers": packet.blocker_snapshot,
             "verified_subset_complete": packet.verified_subset_complete,
             "created_at": packet.created_at.isoformat(),
@@ -201,7 +208,11 @@ def list_packets(org_id: UUID, case_id: UUID, db: Session = Depends(get_db),
         FormPreparationPacket.case_id == case_id
     ).order_by(FormPreparationPacket.created_at.desc(),
                FormPreparationPacket.id.desc()).limit(MAX_SNAPSHOTS)).all()
-    return [_view(p) for p in packets]
+    current = _render_snapshot(db, org_id, case_id)
+    return [{**_view(p),
+             "matches_current_snapshot": p.snapshot_sha256 == current["snapshot_sha256"],
+             "current_internal_review_clear": current["verified_subset_complete"]}
+            for p in packets]
 
 
 @router.post("/packets", status_code=201)
@@ -225,7 +236,7 @@ def capture_packet(org_id: UUID, case_id: UUID, payload: CapturePacket,
             "fields", "manifest_version", "manifest_sha256",
             "manifest_coverage_sha256", "manifest_evidence_sha256",
             "manifest_evidence_field_count", "manifest_field_count",
-            "manifest_verified_field_count")},
+            "manifest_verified_field_count", "repeat_collection_reviews")},
         blocker_snapshot=snapshot["blockers"], verified_subset_complete=True,
         created_by_sub=access.principal.sub)
     db.add(pkt)

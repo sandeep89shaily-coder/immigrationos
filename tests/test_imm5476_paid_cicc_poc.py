@@ -130,3 +130,55 @@ def test_acrobat_regression_rejects_escaped_xhtml_in_surname_dataset():
     ET.SubElement(rich_node, "{http://www.w3.org/1999/xhtml}body").text = "Sharma"
     assert not is_plain_surname_node(rich_node, "Sharma")
     assert not is_plain_surname_node(scalar, "Kapoor")
+
+
+def test_verified_fictional_bridge_rebuilds_review_and_rejects_changed_evidence(monkeypatch):
+    from datetime import date
+    from types import SimpleNamespace as NS
+    from uuid import uuid4
+    from app.imm5476_case_preview import CANONICAL_FIELDS, build_preview, REVIEWED_ON
+
+    org, cid, did = uuid4(), uuid4(), uuid4()
+    case = NS(org_id=org, id=cid, status="open")
+    doc = NS(org_id=org, case_id=cid, id=did, sha256="a"*64)
+    facts = []
+    def add(path, value):
+        facts.append(NS(org_id=org, case_id=cid, id=uuid4(), document_id=did,
+                        field_path=path, value=value, review_status="verified",
+                        reviewed_by_sub="fictional-reviewer"))
+    for key, path in CANONICAL_FIELDS.items():
+        add(path, poc.FICTIONAL_VALUES[key])
+    add("representation.operation", "appoint")
+    add("representation.representative_type", "paid_cicc")
+    today = date.fromisoformat(REVIEWED_ON)
+    scans = {did: "cleared"}
+    def preview():
+        return build_preview(org_id=org, case=case, facts=facts, documents=[doc],
+                             scan_status=scans, open_issue_count=0, today=today)
+    def generate(expected, issues=0):
+        return poc.generate_verified_fictional_xdp(
+            b"synthetic input", org_id=org, case=case, facts=facts,
+            documents=[doc], scans=scans, open_issue_count=issues,
+            expected_snapshot_sha256=expected, today=today)
+    def synthetic_engine(raw, values):
+        root = _blank_dataset()
+        poc._populate_dataset(root, values)
+        return poc._serialize_dataset(root, values)
+    monkeypatch.setattr(poc, "_generate_xdp", synthetic_engine)
+    baseline = preview()
+    assert baseline["internal_data_bridge_ready"]
+    xml = generate(baseline["snapshot_sha256"])
+    root = next(iter(ET.fromstring(xml)))
+    for key, path in poc.TEXT_PATHS.items():
+        assert poc.node(root, path).text == poc.FICTIONAL_VALUES[key]
+    with pytest.raises(ValueError, match="snapshot changed"):
+        generate(baseline["snapshot_sha256"], issues=1)
+    facts[0].value = "Different fictional name"
+    with pytest.raises(ValueError, match="snapshot changed"):
+        generate(baseline["snapshot_sha256"])
+    with pytest.raises(ValueError, match="fixed fictional fixture"):
+        generate(preview()["snapshot_sha256"])
+    facts[0].value = poc.FICTIONAL_VALUES[next(iter(CANONICAL_FIELDS))]
+    scans[did] = "quarantined"
+    with pytest.raises(ValueError, match="incomplete or blocked"):
+        generate(preview()["snapshot_sha256"])

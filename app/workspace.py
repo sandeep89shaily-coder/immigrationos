@@ -8,6 +8,8 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
+from pydantic import BaseModel, ConfigDict, Field
+import re
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -207,8 +209,21 @@ def make_fingerprint(case_id: UUID, left: UUID, right: UUID) -> str:
     return hashlib.sha256(f'{case_id}:{min(str(left),str(right))}:{max(str(left),str(right))}'.encode()).hexdigest()
 
 
+def lock_open_evidence_case(db: Session, org_id: UUID, case_id: UUID) -> Case:
+    """Serialize evidence mutations using the same case row as supersession."""
+    case = db.scalar(select(Case).where(
+        Case.org_id == org_id, Case.id == case_id
+    ).with_for_update().execution_options(populate_existing=True))
+    if case is None:
+        raise HTTPException(404, "Case not found")
+    if case.status == "closed":
+        raise HTTPException(409, "Closed cases are read-only")
+    return case
+
+
 def insert_fact_with_conflicts(db: Session, access: OrgAccess, case_id: UUID, payload: FactCreate) -> CaseFact:
     org_id = access.org_id
+    lock_open_evidence_case(db, org_id, case_id)
     fact = CaseFact(org_id=org_id, case_id=case_id, created_by_sub=access.principal.sub,
                     **payload.model_dump())
     db.add(fact)
@@ -246,7 +261,7 @@ def add_fact(org_id: UUID, case_id: UUID, payload: FactCreate, db: Session = Dep
 def review_fact(org_id: UUID, case_id: UUID, fact_id: UUID, payload: FactReview,
                 db: Session = Depends(get_db), access: OrgAccess = Depends(get_org_access)):
     allow(access, REVIEW_ROLES)
-    ensure_case_open(db, org_id, case_id)
+    lock_open_evidence_case(db, org_id, case_id)
     fact = db.scalar(select(CaseFact).where(CaseFact.org_id == org_id, CaseFact.case_id == case_id,
                                             CaseFact.id == fact_id).with_for_update())
     if fact is None:
@@ -261,6 +276,140 @@ def review_fact(org_id: UUID, case_id: UUID, fact_id: UUID, payload: FactReview,
     record_event(db, access, 'fact.reviewed', 'fact', fact.id, {'decision': payload.status.value})
     db.commit()
     return fact
+
+
+class CollectionFactSupersession(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    replacement_fact_id: UUID
+    expected_live_fact_ids: list[UUID] = Field(min_length=2, max_length=100)
+    reason_code: str = Field(pattern=r"^(corrected_record|updated_source|updated_collection)$")
+
+
+@router.post("/cases/{case_id}/facts/{fact_id}/supersede-collection")
+def supersede_collection_fact(org_id: UUID, case_id: UUID, fact_id: UUID,
+                              payload: CollectionFactSupersession,
+                              db: Session = Depends(get_db),
+                              access: OrgAccess = Depends(get_org_access)):
+    """Explicitly retire one reviewed collection fact; never auto-verify its replacement.
+
+    The original value, source, reviewer and review time stay on the old row.
+    An audit event records the transition and replacement ID. Open evidence
+    issues remain open until separately resolved by a professional.
+    """
+    allow(access, REVIEW_ROLES)
+    lock_open_evidence_case(db, org_id, case_id)
+    old = db.scalar(select(CaseFact).where(
+        CaseFact.org_id == org_id, CaseFact.case_id == case_id, CaseFact.id == fact_id))
+    if old is None:
+        raise HTTPException(404, "Fact not found")
+    path = old.field_path
+    if not re.fullmatch(
+        r"(?:repeat_collection\.(?:family|employment)|(?:family|history\.employment)\.r_[a-f0-9]{32}\.[a-z][a-z0-9_]*)", path
+    ):
+        raise HTTPException(422, "Only family and employment collection evidence is supported")
+    live = db.scalars(select(CaseFact).where(
+        CaseFact.org_id == org_id, CaseFact.case_id == case_id,
+        CaseFact.field_path == path, CaseFact.review_status != "rejected"
+    ).order_by(CaseFact.id).with_for_update().execution_options(populate_existing=True)).all()
+    by_id = {fact.id: fact for fact in live}
+    if (len(set(payload.expected_live_fact_ids)) != len(payload.expected_live_fact_ids)
+            or set(payload.expected_live_fact_ids) != set(by_id)):
+        raise HTTPException(409, "Live evidence changed; reload the case evidence")
+    old = by_id.get(fact_id)
+    replacement = by_id.get(payload.replacement_fact_id)
+    if old is None or replacement is None or old.id == replacement.id:
+        raise HTTPException(409, "Distinct active facts on the same case and field are required")
+    if any(f.review_status != "verified" or not f.reviewed_by_sub
+           for f in (old, replacement)):
+        raise HTTPException(409, "Both facts must have completed separate human reviews")
+    if replacement.document_id is None or not replacement.value.strip():
+        raise HTTPException(409, "Replacement requires a valid supporting document")
+    source = existing_document(db, org_id, case_id, replacement.document_id)
+    scan = db.scalar(select(PortalSubmission).where(
+        PortalSubmission.org_id == org_id, PortalSubmission.case_id == case_id,
+        PortalSubmission.document_id == source.id).with_for_update())
+    if scan is None or scan.scan_status != "cleared":
+        raise HTTPException(409, "Replacement source requires explicit malware clearance")
+    old.review_status = "rejected"
+    record_event(db, access, "fact.collection_superseded", "fact", old.id, {
+        "case_id": str(case_id), "field_path": path,
+        "replacement_fact_id": str(replacement.id),
+        "previous_status": "verified", "reason_code": payload.reason_code,
+    })
+    db.commit()
+    return {"superseded_fact_id": str(old.id),
+            "replacement_fact_id": str(replacement.id),
+            "official_form_generation_allowed": False,
+            "open_issues_resolved_automatically": False}
+
+
+class RetireAbsentCollectionFact(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_collection_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    expected_live_fact_ids: list[UUID] = Field(min_length=1, max_length=100)
+
+
+@router.post("/cases/{case_id}/facts/{fact_id}/retire-absent-collection-field")
+def retire_absent_collection_field(org_id: UUID, case_id: UUID, fact_id: UUID,
+                                   payload: RetireAbsentCollectionFact,
+                                   db: Session = Depends(get_db),
+                                   access: OrgAccess = Depends(get_org_access)):
+    """Retire evidence only for an absent master-record field, retaining audit."""
+    from app.applicant_models import FamilyMember
+    from app.applicant_history_models import ApplicantHistory
+    from app.collection_review import FAMILY_FIELDS, case_collection_reviews
+    from app.imm5476_case_preview import scan_status_by_document
+    allow(access, REVIEW_ROLES)
+    case = lock_open_evidence_case(db, org_id, case_id)
+    fact = db.scalar(select(CaseFact).where(
+        CaseFact.org_id == org_id, CaseFact.case_id == case_id, CaseFact.id == fact_id))
+    if fact is None:
+        raise HTTPException(404, "Fact not found")
+    match = re.fullmatch(r"(family|history\.employment)\.r_([a-f0-9]{32})\.([a-z][a-z0-9_]*)",
+                         fact.field_path)
+    if match is None:
+        raise HTTPException(422, "Only stable collection record fields can be retired")
+    kind = "family" if match[1] == "family" else "employment"
+    rid, key = UUID(hex=match[2]), match[3]
+    model = FamilyMember if kind == "family" else ApplicantHistory
+    query = select(model).where(model.org_id == org_id,
+                               model.client_id == case.client_id, model.id == rid)
+    if kind == "employment":
+        query = query.where(model.kind == "employment")
+    row = db.scalar(query.with_for_update().execution_options(populate_existing=True))
+    if kind == "family" and key not in FAMILY_FIELDS:
+        raise HTTPException(422, "Unknown family field")
+    if kind == "employment" and key not in {
+        "start_date", "end_date", "employer", "position", "country", "city", "employment_status"
+    }:
+        raise HTTPException(422, "Unknown employment field")
+    if row is not None:
+        value = getattr(row, key) if kind == "family" else row.details.get(key)
+        if value is not None:
+            raise HTTPException(409, "Existing record values require replacement evidence")
+    report = next(c for c in case_collection_reviews(
+        db, case, scan_status_by_document(db, org_id, case_id)) if c["kind"] == kind)
+    if (report.get("collection_sha256") != payload.expected_collection_sha256
+            or report.get("pending_proposal_count") != 0):
+        raise HTTPException(409, "Collection changed or has unresolved proposals")
+    live = db.scalars(select(CaseFact).where(
+        CaseFact.org_id == org_id, CaseFact.case_id == case_id,
+        CaseFact.field_path == fact.field_path, CaseFact.review_status != "rejected"
+    ).order_by(CaseFact.id).with_for_update().execution_options(populate_existing=True)).all()
+    by_id = {f.id: f for f in live}
+    if (len(set(payload.expected_live_fact_ids)) != len(payload.expected_live_fact_ids)
+            or set(payload.expected_live_fact_ids) != set(by_id)):
+        raise HTTPException(409, "Live evidence changed")
+    fact = by_id.get(fact_id)
+    if fact is None or fact.review_status != "verified" or not fact.reviewed_by_sub:
+        raise HTTPException(409, "A previously reviewed fact is required")
+    fact.review_status = "rejected"
+    record_event(db, access, "fact.absent_collection_field_retired", "fact", fact.id, {
+        "case_id": str(case_id), "field_path": fact.field_path,
+        "previous_status": "verified", "collection_sha256": payload.expected_collection_sha256})
+    db.commit()
+    return {"retired_fact_id": str(fact.id), "official_form_generation_allowed": False,
+            "open_issues_resolved_automatically": False}
 
 
 @router.get("/cases/{case_id}/issues", response_model=list[IssueRead])

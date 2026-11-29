@@ -34,3 +34,6 @@ Based on main `eeee20296ac45a4d1351e48cabad1aeff762475d`, branch `feature/review
 
 ## 2026-11-28: merged repeat-cardinality gate and chronology review branch
 PR #64 was squash-merged as `cdecba4be0fe277e2713dd61ffa1a28ceeb819c0` after all six GitHub checks succeeded (unit tests, PostgreSQL isolation, read-only IMM5476 probe on push and PR). Branch `feature/reviewed-date-chronology-gate` adds internal cross-field chronological consistency for passport, national ID, study program and birth dates; it blocks packet capture on contradictions. Tests added; new CI not verified at authoring. No official PDF compatibility, eligibility decision or real-data approval. Authoritative family/history collection review still outstanding.
+
+## 2026-11-28 collection review branch
+PR #65 merged at `4edd681607804fd643fdde982ad0f35ec0d1e212` after six successful checks. Branch `feature/case-reviewed-collection-evidence` adds case-scoped family/employment collection review, document-bound pending family facts, version/digest checks and a preparation gate for active collections. New CI and review pending; indexed official/internal repeated field mapping and a dedicated UI remain outstanding. No real-client or official PDF approval.

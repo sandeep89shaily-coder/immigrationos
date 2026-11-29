@@ -122,6 +122,16 @@ jobs:
           else:
               print('No observation file generated.')
           PY
+      - name: Exercise evidence bridge on authentic blank (research only)
+        continue-on-error: true
+        run: python -m scripts.verify_imm5476_evidence_bridge
+      - name: Archive fictional bridge result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imm5476-evidence-bridge-result
+          path: reports/imm5476-evidence-bridge.json
+          retention-days: 14
       - name: Archive public blank PDF observation
         if: always()
         uses: actions/upload-artifact@v4
