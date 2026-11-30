@@ -28,6 +28,7 @@ from app.package_checkpoint_models import PackageReviewCheckpoint
 from app.portal_models import PortalSubmission
 from app.requirement_models import RequirementDecision, RequirementDocumentReview
 from app.review_snapshots import case_fingerprint
+from app.storage import MAX_BYTES, load_blob
 
 VERSION = "internal-package-checkpoint-v1"
 
@@ -142,10 +143,30 @@ def build_package_review(db, org_id, case_id, *, lock=False):
                          "documents": sorted(valid_docs, key=lambda d: d["review_id"])})
     if any(s != "cleared" for s in scans.values()):
         blockers.append("unresolved_portal_scan")
+    # Do not turn a metadata-only receipt into an integrity assertion. Once
+    # the recorded evidence gate is clear, re-read the bounded encrypted
+    # case files; missing, altered, oversized or unavailable bytes fail closed.
+    # This is a synchronous dev-only limit, not an enterprise storage audit.
+    blob_integrity_checked = False
+    if not blockers:
+        if (len(docs) > 100 or sum(d.size_bytes for d in docs.values()) > 64 * 1024 * 1024
+                or any(not 0 < d.size_bytes <= MAX_BYTES for d in docs.values())):
+            blockers.append("document_integrity_check_limit")
+        else:
+            for doc_id, doc in sorted(docs.items()):
+                try:
+                    raw = load_blob(doc.storage_key)
+                except (HTTPException, OSError):
+                    blockers.append("document_bytes_unavailable:" + doc_id)
+                    continue
+                if len(raw) != doc.size_bytes or sha256(raw).hexdigest() != doc.sha256:
+                    blockers.append("document_bytes_changed:" + doc_id)
+            blob_integrity_checked = not blockers
     snapshot = {
         "version": VERSION, "org_id": str(org_id), "case_id": str(case_id),
         "package_id": str(pkg.id), "filing_context": pkg.filing_context,
         "profile_version": pkg.profile_version, "case_status": case.status,
+        "blob_integrity_checked": blob_integrity_checked,
         "case_evidence_sha256": case_fingerprint(db, org_id, case_id, pkg.filing_context),
         "study_preparation_sha256": study["snapshot_sha256"],
         "study_packet_id": str(study_packet.id) if study_packet else None,
@@ -160,7 +181,7 @@ def build_package_review(db, org_id, case_id, *, lock=False):
             "official_application_ready": False, "official_validation_verified": False,
             "submission_supported": False,
             "warning": "Recorded internal subset only. Not full case completeness, legal approval, "
-                       "live storage integrity verification, IRCC validation or filing authorization."}
+                       "production storage certification, IRCC validation or filing authorization."}
 
 
 def _view(row, current):
