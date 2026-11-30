@@ -62,6 +62,13 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
         "finance.other_costs_cad": "1000.00",
         "finance.expenses_paid_by": "other" if context == "outside_canada" else "parents",
         "finance.available_funds_cad": "30000.00",
+        "background.unauthorized_stay_study_work": "no",
+        "background.refused_denied_removed": "no",
+        "background.previous_canadian_application": "no",
+        "background.criminal_offence": "no",
+        "background.military_security_service": "no",
+        "background.violent_organization_association": "no",
+        "background.ill_treatment_or_desecration": "no",
         "identity.has_other_names": "no",
         "identity.has_national_id": "no",
         "history.has_previous_relationships": "no",
@@ -69,6 +76,9 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     }
     if context == "outside_canada":
         study["finance.expenses_payer_details"] = "Fictional scholarship sponsor"
+    if context == "inside_canada":
+        study["background.previous_canadian_application"] = "yes"
+        study["background.previous_canadian_application_details"] = "Fictional study permit application in 2024"
     rep = {path: FICTIONAL_VALUES[key] for key, path in CANONICAL_FIELDS.items()}
     rep.update({"representation.operation": "appoint",
                 "representation.representative_type": "paid_cicc"})
@@ -87,7 +97,7 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     invitation = invite(client, org, case)
     ok(claim(client, who, invitation["invite_token"], sub="journey-" + code.lower() + "-client"))
     answers = {**SYNTHETIC_ANSWERS, **{k: study[k] for k in SYNTHETIC_ANSWERS if k in study}}
-    answers.update({key: value for key, value in study.items() if key.startswith("finance.")})
+    answers.update({key: value for key, value in study.items() if key.startswith(("finance.", "background."))})
     submitted = ok(_submit(client, case, fields=answers), 201)
     worksheet = ("FICTIONAL EVIDENCE ONLY\n" + "\n".join(
         f"{k}: {v}" for k, v in sorted(evidence.items())) +
@@ -164,8 +174,10 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     prep = root + "/form-preparation"
     study_preview = ok(client.get(prep + "/preview"))
     assert study_preview["verified_subset_complete"], study_preview["blockers"]
-    assert study_preview["manifest_field_count"] == 28
-    assert study_preview["manifest_verified_field_count"] == (22 if context == "outside_canada" else 21)
+    assert study_preview["manifest_field_count"] == 40
+    assert study_preview["manifest_verified_field_count"] == 29
+    previous = next(f for f in study_preview["manifest_fields"] if f["canonical_path"] == "background.previous_canadian_application_details")
+    assert previous["condition_state"] == ("active" if context == "inside_canada" else "inactive")
     sponsor = next(f for f in study_preview["manifest_fields"] if f["canonical_path"] == "finance.expenses_payer_details")
     assert sponsor["condition_state"] == ("active" if context == "outside_canada" else "inactive")
     study_packet = ok(client.post(prep + "/packets", json={
