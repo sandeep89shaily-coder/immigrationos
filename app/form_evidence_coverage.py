@@ -148,6 +148,15 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
     declaration_conflict = (verified_values.get("background.refused_denied_removed") == "no"
                             and (any((f.value or "").strip() == "yes" for f in legacy)
                                  or bool(legacy_details)))
+    # Inactive sensitive follow-up evidence must not be silently discarded.
+    # Rejected history is retained for audit, but only live details conflict.
+    negative_detail_conflicts = sorted(
+        field.canonical_path
+        for section in manifest.sections if section.key == "ircc_background"
+        for field in section.fields
+        if field.condition and verified_values.get(field.condition.field_path) == "no"
+        and any(f.field_path == field.canonical_path and f.review_status != "rejected"
+                and (f.value or "").strip() for f in scoped_facts))
     expanded = expand_manifest(manifest, verified_values)
     fields = []
     for section in expanded:
@@ -179,6 +188,8 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
     blockers = []
     if declaration_conflict:
         blockers.append("legacy_refusal_declaration_conflict")
+    if negative_detail_conflicts:
+        blockers.append("background_negative_details_conflict")
     chronology = chronology_conflicts(fields)
     if chronology:
         blockers.append("inconsistent_verified_date_order")
@@ -213,8 +224,9 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
         "verified_internal_subset": verified == len(applicable) and not unresolved_sections
             and all(f["status"] != "unresolved_condition" for f in fields) and not (
             case.status == "closed" or open_issue_count
-            or meta["source_recheck_required"] or chronology or declaration_conflict),
+            or meta["source_recheck_required"] or chronology or declaration_conflict or negative_detail_conflicts),
         "chronology_conflicts": chronology,
+        "background_negative_details_conflicts": negative_detail_conflicts,
         "blockers": sorted(set(blockers)),
         "entire_official_form_complete": False,
         "pdf_export_available": False,
