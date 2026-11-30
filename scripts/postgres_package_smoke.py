@@ -100,6 +100,14 @@ try:
             assert review.status_code == 200, (review.status_code, review.text)
             assert review.json()["submission_supported"] is False
             assert api.get(root).json()["forms"][0]["status"] == "staff_reviewed_copy"
+            gate = api.get(root + "/internal-review")
+            assert gate.status_code == 200, gate.text
+            assert not gate.json()["current"]["internal_checkpoint_ready"]
+            assert api.post(root + "/internal-review", json={
+                "expected_sha256": gate.json()["current"]["snapshot_sha256"],
+                "acknowledge_review_only": True,
+                "independently_reviewed_current_sources": True,
+            }).status_code == 409
             tenants.append((active["sub"], org, case, str(doc_id), codes[0]))
 
         for who, own_org, own_case, _, own_form in tenants:
@@ -109,6 +117,37 @@ try:
             assert api.get(f"/api/v1/orgs/{foreign_org}/cases/{foreign_case}/package").status_code == 404
             assert api.post(f"/api/v1/orgs/{own_org}/cases/{own_case}/package/forms/{own_form}/copies",
                             json={"document_id": foreign_doc}).status_code == 404
+
+        # Raw SQL regression for the new table: an unassigned same-firm
+        # consultant cannot read another professional's package checkpoint.
+        owner, org, case, _, _ = tenants[0]
+        active["sub"] = owner
+        pkg_id = api.get(f"/api/v1/orgs/{org}/cases/{case}/package").json()["id"]
+        consultant = "unassigned-pg-" + uuid4().hex
+        checkpoint_id = uuid4()
+        with migration_engine.begin() as admin:
+            admin.execute(text("""INSERT INTO memberships
+                (id, org_id, subject, role, is_active, created_at)
+                VALUES (:id,:org,:sub,'consultant',true,:now)"""),
+                dict(id=uuid4(), org=org, sub=consultant, now=datetime.now(timezone.utc)))
+        with engine.begin() as db:
+            def context(sub):
+                db.execute(text("SELECT set_config('app.principal_sub',:sub,true), set_config('app.tenant_id',:org,true)"),
+                           dict(sub=sub, org=org))
+            context(owner)
+            db.execute(text("""INSERT INTO package_review_checkpoints
+                (id,org_id,case_id,package_id,snapshot_sha256,snapshot,created_by_sub,created_at)
+                VALUES (:id,:org,:case,:pkg,:sha,CAST('{}' AS json),:sub,:now)"""),
+                dict(id=checkpoint_id, org=org, case=case, pkg=pkg_id, sha="a"*64,
+                     sub=owner, now=datetime.now(timezone.utc)))
+            query = text("SELECT count(*) FROM package_review_checkpoints WHERE id=:id")
+            assert db.execute(query, dict(id=checkpoint_id)).scalar_one() == 1
+            context(consultant)
+            assert db.execute(query, dict(id=checkpoint_id)).scalar_one() == 0
+            context(owner)
+        active["sub"] = consultant
+        assert api.get(f"/api/v1/orgs/{org}/cases/{case}/package/internal-review").status_code == 404
+        print("PASS: package checkpoint gate and unassigned same-firm consultant denial")
 
 finally:
     app.dependency_overrides.clear()
