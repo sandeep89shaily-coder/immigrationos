@@ -77,6 +77,8 @@ def _read(db, org_id, case_id):
     doc_reviews = db.scalars(select(RequirementDocumentReview).where(
         RequirementDocumentReview.org_id == org_id,
         RequirementDocumentReview.case_id == case_id)).all()
+    documents = {str(d.id): d for d in db.scalars(select(CaseDocument).where(
+        CaseDocument.org_id == org_id, CaseDocument.case_id == case_id)).all()}
     reviews_by_key = {}
     for item in doc_reviews:
         reviews_by_key.setdefault(item.requirement_key, []).append(item)
@@ -84,13 +86,19 @@ def _read(db, org_id, case_id):
     for req in matrix["requirements"]:
         key = req["key"]
         policy = decisions.get(key)
+        if policy and (policy.source_template_version != TEMPLATE_VERSION or not policy.reviewed_by_sub):
+            policy = None
         state = policy.decision if policy else ("review_required" if req["kind"] == "conditional_document" else "required")
         accepted = [r for r in reviews_by_key.get(key, []) if r.decision == "accepted"]
         rejected = [r for r in reviews_by_key.get(key, []) if r.decision == "rejected"]
         # Reviewed document must still be present in the existing matrix's
         # scan-eligible list. Quarantined items never become "cleared".
         eligible = set(req["document_ids"])
-        accepted = [r for r in accepted if str(r.document_id) in eligible]
+        accepted = [r for r in accepted if str(r.document_id) in eligible
+                    and str(r.document_id) in documents
+                    and documents[str(r.document_id)].sha256 == r.document_sha256
+                    and r.source_template_version == TEMPLATE_VERSION
+                    and r.reviewed_by_sub]
         if state == "not_applicable":
             status = "professionally_marked_not_applicable"
         elif state == "review_required":
