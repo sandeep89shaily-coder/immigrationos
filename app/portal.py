@@ -54,8 +54,9 @@ def db_verified_email(db: Session, principal: Principal):
     return email
 
 
-def ensure_staff_case(db: Session, org_id: UUID, case_id: UUID) -> Case:
-    case = db.scalar(select(Case).where(Case.org_id == org_id, Case.id == case_id))
+def ensure_staff_case(db: Session, org_id: UUID, case_id: UUID, *, lock=False) -> Case:
+    query = select(Case).where(Case.org_id == org_id, Case.id == case_id)
+    case = db.scalar(query.with_for_update() if lock else query)
     if case is None:
         raise HTTPException(404, 'Case not found')
     return case
@@ -204,7 +205,9 @@ def scan_portal_submission(org_id: UUID, case_id: UUID, submission_id: UUID,
     # DEV preview: scans one 8MB max file synchronously. Production requires a durable,
     # independently isolated scan worker and stronger CDR/retention guarantees.
     allow(access, STAFF)
-    ensure_staff_case(db, org_id, case_id)
+    case = ensure_staff_case(db, org_id, case_id, lock=True)
+    if case.status == 'closed':
+        raise HTTPException(409, 'Closed cases are read-only')
     submission = db.scalar(select(PortalSubmission).where(
         PortalSubmission.org_id == org_id, PortalSubmission.case_id == case_id,
         PortalSubmission.id == submission_id).with_for_update())
@@ -216,14 +219,19 @@ def scan_portal_submission(org_id: UUID, case_id: UUID, submission_id: UUID,
                     CaseDocument.case_id == case_id, CaseDocument.id == submission.document_id))
     if doc is None:
         raise HTTPException(404, 'Source document unavailable')
-    raw = load_blob(doc.storage_key)
-    if hashlib.sha256(raw).hexdigest() != doc.sha256:
+    try:
+        raw = load_blob(doc.storage_key)
+    except (HTTPException, OSError):
+        raise HTTPException(503, 'Source bytes unavailable; remains quarantined') from None
+    if len(raw) != doc.size_bytes or hashlib.sha256(raw).hexdigest() != doc.sha256:
         raise HTTPException(503, 'File integrity check failed; remains quarantined')
     try:
         verdict = scan_bytes(raw)
     except ScannerUnavailable:
         # Fail closed: retain quarantine, do not log confidential file contents.
         raise HTTPException(503, 'Scanning failed or is unavailable; file remains quarantined') from None
+    if verdict.status not in {'cleared', 'rejected'}:
+        raise HTTPException(503, 'Unrecognized scanner disposition; remains quarantined')
     submission.scan_status = verdict.status
     submission.scan_engine = verdict.engine
     submission.scanned_at = now()
