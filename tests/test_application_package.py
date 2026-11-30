@@ -231,3 +231,25 @@ def test_non_pdf_and_scan_rejection_cannot_be_reviewed(api, monkeypatch):
     assert r.status_code == 201 and r.json()["scan_status"] == "rejected"
     assert review(client, root, r.json()["copy_id"]).status_code == 423
     assert client.get(root).json()["forms"][0]["status"] == "scanner_rejected"
+
+
+def test_copy_review_rechecks_original_bytes_and_metadata(api, monkeypatch):
+    client, _, factory = api
+    org, case, root = case_setup(api, "package-copy-integrity")
+    assert start(client, root, representative=False).status_code == 201
+    document_id = add_pdf(api, org, case)
+    monkey_scan(monkeypatch)
+    copy = link(client, root, "IMM1294", document_id).json()["copy_id"]
+    monkeypatch.setattr(pkgapi, "load_blob", lambda _: PDF + b"changed")
+    assert review(client, root, copy).status_code == 409
+    monkeypatch.setattr(pkgapi, "load_blob", lambda _: PDF)
+    with factory() as db:
+        doc = db.get(CaseDocument, UUID(document_id))
+        doc.sha256 = "a"*64
+        db.commit()
+    assert review(client, root, copy).status_code == 409
+    with factory() as db:
+        doc = db.get(CaseDocument, UUID(document_id))
+        doc.sha256 = sha256(PDF).hexdigest()
+        db.commit()
+    assert review(client, root, copy).status_code == 200
