@@ -176,3 +176,38 @@ def test_invalid_reviewed_value_cannot_enter_checkpoint(api, monkeypatch):
     assert capture(client, endpoint, report["snapshot_sha256"]).status_code == 409
     with factory() as db:
         assert db.query(IMM5476ReviewPacket).count() == 0
+
+
+def test_scenario_evidence_checkpoint_is_immutable_and_mismatch_blocks_capture(api, monkeypatch):
+    client, _, factory = api
+    org, case, _, endpoint = configured(api, "imm5476-pkt-scenario")
+    doc_id = reviewed(api, org, case, fields=2)
+    monkeypatch.setattr(packets, "scan_status_by_document", lambda *args: {doc_id: "cleared"})
+    with factory() as db:
+        for path, value in (("representation.operation", "appoint"),
+                            ("representation.representative_type", "paid_cicc")):
+            db.add(CaseFact(org_id=UUID(org), case_id=UUID(case),
+                            document_id=doc_id, field_path=path, value=value,
+                            review_status="verified", created_by_sub="test-user-a",
+                            reviewed_by_sub="test-user-a"))
+        db.commit()
+        _, report = packets.current_snapshot(db, UUID(org), UUID(case))
+    result = capture(client, endpoint, report["snapshot_sha256"])
+    assert result.status_code == 201, result.text
+    saved = result.json()
+    assert saved["verified_scenario_choices"] is True
+    assert saved["internal_data_bridge_ready"] is False
+    assert len(saved["scenario_choice_evidence"]) == 2
+    with factory() as db:
+        fact = db.query(CaseFact).filter(
+            CaseFact.case_id == UUID(case),
+            CaseFact.field_path == "representation.operation").one()
+        fact.value = "cancel"
+        db.commit()
+        _, report = packets.current_snapshot(db, UUID(org), UUID(case))
+    assert capture(client, endpoint, report["snapshot_sha256"]).status_code == 409
+    history = client.get(endpoint).json()
+    assert len(history) == 1
+    assert history[0]["is_current"] is False
+    assert history[0]["scenario_choice_evidence"] == saved["scenario_choice_evidence"]
+    assert history[0]["submission_supported"] is False
