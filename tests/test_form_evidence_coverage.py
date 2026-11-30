@@ -37,15 +37,15 @@ def test_empty_case_preview_reports_financing_gaps_and_never_exports(api):
     assert result.status_code == 200, result.text
     assert result.headers["cache-control"] == "no-store"
     data = result.json()
-    assert data["internal_preview_field_count"] == 40
+    assert data["internal_preview_field_count"] == 53
     assert data["verified_preview_field_count"] == 0
-    assert data["missing_preview_field_count"] == 28
-    assert data["guided_source_field_count"] == 34
+    assert data["missing_preview_field_count"] == 34
+    assert data["guided_source_field_count"] == 47
     assert data["entire_official_form_complete"] is False
     assert data["pdf_export_available"] is False
     assert data["submission_supported"] is False
     assert all(field["value"] is None for field in data["fields"])
-    assert sum(row["status"] == "unresolved_condition" for row in data["fields"]) == 12
+    assert sum(row["status"] == "unresolved_condition" for row in data["fields"]) == 19
 
 
 @pytest.mark.parametrize(("code", "context"), [
@@ -298,7 +298,7 @@ def test_refusal_scope_and_conflicting_hidden_background_details(api, monkeypatc
         db.commit()
     data = client.get(url).json()
     assert "legacy_refusal_declaration_conflict" in data["blockers"]
-    assert "background_negative_details_conflict" in data["blockers"]
+    assert "negative_declaration_details_conflict" in data["blockers"]
     fields = {f["canonical_path"]: f for f in data["fields"]}
     assert fields["background.refused_denied_removed_details"]["value"] is None
     assert fields["background.refused_denied_removed_details"]["document_ids"] == []
@@ -308,7 +308,7 @@ def test_refusal_scope_and_conflicting_hidden_background_details(api, monkeypatc
         db.commit()
     data = client.get(url).json()
     assert "legacy_refusal_declaration_conflict" not in data["blockers"]
-    assert "background_negative_details_conflict" not in data["blockers"]
+    assert "negative_declaration_details_conflict" not in data["blockers"]
     fields = {f["canonical_path"]: f for f in data["fields"]}
     assert fields["background.refused_denied_removed_details"]["value"] == "Fictional case explanation"
     assert not data["entire_official_form_complete"]
@@ -329,3 +329,32 @@ def test_background_declarations_require_unambiguous_reviewed_yes_no(path):
         assert (result["status"] == "verified_source_value") == (value in ("yes", "no"))
         if value not in ("yes", "no"):
             assert result["value"] is None and not result["evidence_ids"]
+
+
+@pytest.mark.parametrize("value,valid", [("2024-02",True),("2024-2",False),("2024-13",False),("2024-02-01",False),("0000-01",False)])
+def test_prior_education_month_requires_canonical_valid_month(value, valid):
+    result = coverage.validate_guided_value("education.highest_prior_start_month", {
+        "status": "verified_source_value", "value": value, "evidence_ids": ["fixture"],
+        "document_ids": ["fixture"], "source_hashes": ["fixture"]})
+    assert (result["status"] == "verified_source_value") == valid
+
+
+def test_prior_education_chronology_and_conditional_conflict(api, monkeypatch):
+    client, _, factory = api
+    org, case, _ = make_case(api, "education-month-order")
+    flag = add_fact(api, org, case, "education.has_postsecondary", "yes")
+    start = add_fact(api, org, case, "education.highest_prior_start_month", "2024-09")
+    end = add_fact(api, org, case, "education.highest_prior_end_month", "2023-06")
+    monkeypatch.setattr(coverage, "scan_status_by_document", lambda *args: {
+        flag: "cleared", start: "cleared", end: "cleared"})
+    url = endpoint(org, case)
+    result = client.get(url).json()
+    assert "prior_education_month_order" in result["chronology_conflicts"]
+    assert not result["verified_internal_subset"]
+    with factory() as db:
+        db.query(CaseFact).filter(CaseFact.document_id == flag).one().value = "no"
+        db.commit()
+    result = client.get(url).json()
+    assert "negative_declaration_details_conflict" in result["blockers"]
+    assert "2024-09" not in str(result)
+    assert not result["verified_internal_subset"]

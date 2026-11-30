@@ -32,7 +32,7 @@ from app.schemas import Role
 router = APIRouter(prefix="/api/v1/orgs/{org_id}/cases/{case_id}/form-preparation",
                    tags=["form-preparation"])
 EDITORS = {Role.owner, Role.admin, Role.consultant}
-MAPPING_VERSION = "canonical-study-reviewed-manifest-v4"
+MAPPING_VERSION = "canonical-study-reviewed-manifest-v5"
 MAX_SNAPSHOTS = 30
 
 
@@ -121,7 +121,7 @@ def _render_snapshot(db, org_id, case_id):
         blocked.append("current_internal_manifest_unresolved")
     # Surface actionable consistency blockers without revealing hidden details.
     blocked.extend(b for b in coverage.get("blockers", []) if b in {
-        "legacy_refusal_declaration_conflict", "background_negative_details_conflict",
+        "legacy_refusal_declaration_conflict", "negative_declaration_details_conflict",
         "inconsistent_verified_date_order"})
     if coverage["source_recheck_required"]:
         blocked.append("current_internal_manifest_source_stale")
@@ -171,7 +171,7 @@ def _render_snapshot(db, org_id, case_id):
             "official_pdf_autofill_supported": False,
             "official_ircc_validation_verified": False,
             "submission_supported": False,
-            "warning": "The current partial 40-field internal manifest and legacy preview are checked together. This is not a complete official IRCC form; no validated PDF, barcode or submission."}
+            "warning": "The current partial 53-field internal manifest and legacy preview are checked together. This is not a complete official IRCC form; no validated PDF, barcode or submission."}
 
 
 def _view(packet):

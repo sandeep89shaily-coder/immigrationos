@@ -308,11 +308,28 @@ def guided_subset_manifest(source: ObservedForm) -> FormManifest:
             source_url=source.ircc_source_url,
             source_section="Background information / Question " + section)
             for key, label, path, section, parent in background_fields))
+    intended = SectionDefinition("ircc_intended_study", "Intended study and school location", (
+        FieldDefinition("study_level", "Intended level of study", "education.study_level", source_url=source.ircc_source_url, source_section="Details of Intended Study in Canada / Question 1"),
+        FieldDefinition("study_field", "Intended field of study", "education.study_field", source_url=source.ircc_source_url, source_section="Details of Intended Study in Canada / Question 1"),
+        FieldDefinition("school_province", "School province or territory", "education.school_province", source_url=source.ircc_source_url, source_section="Details of Intended Study in Canada / Question 1"),
+        FieldDefinition("school_city", "School city or town", "education.school_city", source_url=source.ircc_source_url, source_section="Details of Intended Study in Canada / Question 1"),
+        FieldDefinition("school_address", "School street address", "education.school_address", source_url=source.ircc_source_url, source_section="Details of Intended Study in Canada / Question 1"),
+    ))
+    prior = SectionDefinition("ircc_prior_education", "Highest post-secondary education", (
+        FieldDefinition("prior_education_flag", "Prior post-secondary education", "education.has_postsecondary", source_url=source.ircc_source_url, source_section="Education"),
+        FieldDefinition("prior_from", "Highest post-secondary study start (YYYY-MM)", "education.highest_prior_start_month", condition=Condition("education.has_postsecondary", "equals", "yes"), source_url=source.ircc_source_url, source_section="Education"),
+        FieldDefinition("prior_to", "Highest post-secondary study end (YYYY-MM)", "education.highest_prior_end_month", condition=Condition("education.has_postsecondary", "equals", "yes"), source_url=source.ircc_source_url, source_section="Education"),
+        FieldDefinition("prior_field", "Highest post-secondary field of study", "education.highest_prior_field", condition=Condition("education.has_postsecondary", "equals", "yes"), source_url=source.ircc_source_url, source_section="Education"),
+        FieldDefinition("prior_school", "Highest post-secondary institution", "education.highest_prior_institution", condition=Condition("education.has_postsecondary", "equals", "yes"), source_url=source.ircc_source_url, source_section="Education"),
+        FieldDefinition("prior_city", "Prior institution city", "education.highest_prior_city", condition=Condition("education.has_postsecondary", "equals", "yes"), source_url=source.ircc_source_url, source_section="Education"),
+        FieldDefinition("prior_country", "Prior institution country or territory", "education.highest_prior_country", condition=Condition("education.has_postsecondary", "equals", "yes"), source_url=source.ircc_source_url, source_section="Education"),
+        FieldDefinition("prior_province", "Prior institution province/state (or reviewed not applicable)", "education.highest_prior_province", condition=Condition("education.has_postsecondary", "equals", "yes"), source_url=source.ircc_source_url, source_section="Education"),
+    ))
     return FormManifest(
         code=source.code, form_revision=source.revision_label,
-        manifest_version="ircc-guidance-background-subset-2026-11-30-v5",
+        manifest_version="ircc-guidance-education-subset-2026-11-30-v6",
         filing_context=source.filing_context,
-        sections=(*observed.sections, guided, extra, finance, background))
+        sections=(*observed.sections, guided, extra, finance, background, intended, prior))
 
 
 MANIFESTS: dict[str, FormManifest] = {

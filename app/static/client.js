@@ -34,7 +34,7 @@ async function renderStudyIntake(caseId){
   const field=q.kind==='choice'
    ? '<select data-question-path name="'+esc(q.path)+'"'+required+'><option value="">Select…</option>'+
      q.choices.map(o=>'<option value="'+esc(o)+'">'+esc(o.replaceAll('_',' '))+'</option>').join('')+'</select>'
-   : '<input data-question-path name="'+esc(q.path)+'" type="'+(q.kind==='date'?'date':q.kind==='money'?'number':'text')+'"'+
+   : '<input data-question-path name="'+esc(q.path)+'" type="'+(q.kind==='date'?'date':q.kind==='month'?'month':q.kind==='money'?'number':'text')+'"'+
      (q.kind==='money'?' min="0" step="0.01"':'')+' maxlength="300"'+required+'>';
   const conditional=q.condition_path?' data-condition-path="'+esc(q.condition_path)+'" data-condition-value="'+esc(q.condition_value)+'" hidden':'';
   return '<div class="intake-field"'+conditional+'><label>'+esc(q.label)+(q.required?' *':'')+'</label>'+field+'</div>';

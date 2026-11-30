@@ -31,7 +31,7 @@ from app.workspace_schemas import FactCreate
 
 
 SOURCE = "https://www.canada.ca/en/immigration-refugees-citizenship/services/application/application-forms-guides/imm1294.html"
-TEMPLATE_VERSION = "study-permit-background-2026-11-30-v6"
+TEMPLATE_VERSION = "study-permit-education-2026-11-30-v7"
 NOTICE_VERSION = "development-intake-notice-v1"
 NOTICE = (
     "ImmigrationOS is an experimental system for fictitious test cases only. "
@@ -96,6 +96,19 @@ QUESTIONS = (
     Question("education.program_name", "Proposed course / program", "Study plans"),
     Question("education.program_start_date", "Expected program start date", "Study plans", "date"),
     Question("education.program_end_date", "Expected program end date", "Study plans", "date"),
+    Question("education.study_level", "Intended level of study", "Study plans", source_section="Details of Intended Study in Canada / Question 1"),
+    Question("education.study_field", "Intended field of study", "Study plans", source_section="Details of Intended Study in Canada / Question 1"),
+    Question("education.school_province", "School province or territory", "Study plans", source_section="Details of Intended Study in Canada / Question 1"),
+    Question("education.school_city", "School city or town", "Study plans", source_section="Details of Intended Study in Canada / Question 1"),
+    Question("education.school_address", "School street address", "Study plans", source_section="Details of Intended Study in Canada / Question 1"),
+    Question("education.has_postsecondary", "Have you attended post-secondary education?", "Prior education", "choice", choices=("yes", "no", "unsure"), source_section="Education"),
+    Question("education.highest_prior_start_month", "Highest post-secondary study start (YYYY-MM)", "Prior education", "month", required=True, condition_path="education.has_postsecondary", condition_value="yes", source_section="Education"),
+    Question("education.highest_prior_end_month", "Highest post-secondary study end (YYYY-MM)", "Prior education", "month", required=True, condition_path="education.has_postsecondary", condition_value="yes", source_section="Education"),
+    Question("education.highest_prior_field", "Highest post-secondary field of study", "Prior education", required=True, condition_path="education.has_postsecondary", condition_value="yes", source_section="Education"),
+    Question("education.highest_prior_institution", "Highest post-secondary institution", "Prior education", required=True, condition_path="education.has_postsecondary", condition_value="yes", source_section="Education"),
+    Question("education.highest_prior_city", "Prior institution city", "Prior education", required=True, condition_path="education.has_postsecondary", condition_value="yes", source_section="Education"),
+    Question("education.highest_prior_country", "Prior institution country or territory", "Prior education", required=True, condition_path="education.has_postsecondary", condition_value="yes", source_section="Education"),
+    Question("education.highest_prior_province", "Prior institution province/state (or reviewed not applicable)", "Prior education", required=True, condition_path="education.has_postsecondary", condition_value="yes", source_section="Education"),
     Question("finance.tuition_cad", "Expected tuition amount (CAD)", "Finances", "money"),
     Question("finance.room_board_cad", "Expected room and board (CAD)", "Finances", "money"),
     Question("finance.other_costs_cad", "Other study expenses (CAD)", "Finances", "money"),
@@ -213,6 +226,13 @@ def validate_answers(answers: dict[str, str]) -> dict[str, str]:
                 raise HTTPException(422, "Date must be a valid YYYY-MM-DD") from None
             if parsed.isoformat() != value:
                 raise HTTPException(422, "Date must be in canonical YYYY-MM-DD format")
+        if question.kind == "month":
+            try:
+                parsed = date.fromisoformat(value + "-01")
+            except ValueError:
+                raise HTTPException(422, "Month must be a valid YYYY-MM") from None
+            if parsed.isoformat()[:7] != value:
+                raise HTTPException(422, "Month must be in canonical YYYY-MM format")
         if question.kind == "money":
             try:
                 number = Decimal(value)
@@ -244,7 +264,8 @@ def validate_answers(answers: dict[str, str]) -> dict[str, str]:
 
     pairs = (("identity.passport_issue_date", "identity.passport_expiry_date"),
              ("identity.national_id_issue_date", "identity.national_id_expiry_date"),
-             ("education.program_start_date", "education.program_end_date"))
+             ("education.program_start_date", "education.program_end_date"),
+             ("education.highest_prior_start_month", "education.highest_prior_end_month"))
     for begin, end in pairs:
         if normalized.get(begin) and normalized.get(end) and normalized[begin] > normalized[end]:
             raise HTTPException(422, "An end date precedes its start date")

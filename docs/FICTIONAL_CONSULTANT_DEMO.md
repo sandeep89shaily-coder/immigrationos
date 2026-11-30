@@ -1,0 +1,30 @@
+# Fictional consultant demonstration — study permits
+
+Development preview only. Never enter actual client data, credentials, identity documents, or signatures. No submission or official PDF generation.
+
+## Reproducible automated demonstration
+
+From an isolated development checkout with the test dependencies installed:
+
+    pytest -q tests/test_fictional_application_journey.py -vv
+
+This executes two real HTTP API journeys in isolated test databases and temporary encrypted stores. The outside-Canada fixture uses an applicant without post-secondary history and a scholarship sponsor; the inside-Canada fixture uses prior post-secondary education and a previous Canadian application. These are fabricated scenarios, not eligibility examples. The external scanner result is simulated in this test; the separate live-clamav CI job tests an actual local daemon against a harmless fixture signature.
+
+The journeys exercise invitation, questionnaire submission, quarantine and release, evidence review, family and employment collection checkpoints, study and representative preparation packets, reviewed supporting documents, package checkpoint capture and subsequent invalidation after changed or missing evidence. No government-valid PDF is produced.
+
+## Guided manual demonstration
+
+Use an isolated local Docker development installation, not a production or shared client environment. Follow README.md for startup and development identities. Open http://localhost:8000/app for the staff workspace and http://localhost:8000/client for the fictional client. Use separate browser profiles for staff and client. Create a new fictional study-permit case, choose the filing context, issue a manual invitation to the configured fictional client email, and complete the questionnaire.
+
+Use a synthetic evidence worksheet containing the exact facts claimed. Upload it via the client portal. Configure the isolated scanner as documented, and obtain a real scan result before reviewing the evidence. Do not manually simulate scan clearance in a demonstration database. Staff acceptance creates pending facts; review each against the actual synthetic worksheet. The preparation view shows active, inactive and unresolved internal fields. An uncertain prior education declaration or contradictory details blocks the preparation receipt. Correct the evidence using the normal review process.
+
+The 53-field manifest includes intended level/field and institution address, and seven conditional highest prior education details. The dates use year-month, not fabricated days. These paths are internal only: school/field dropdown membership, actual highest qualification and optional student identifiers are not independently validated. Existing reusable education history records are not automatically selected as the highest qualification.
+
+The package checkpoint is a record of the reviewed internal subset, not professional eligibility, a validated government form, or authorization to file. Full browser end-to-end with real OIDC and PDF engine remains outstanding; the Chromium smoke is limited to checkpoint interactions.
+
+## Source references
+
+- https://www.canada.ca/en/immigration-refugees-citizenship/services/application/application-forms-guides/imm1294.html
+- https://www.canada.ca/en/immigration-refugees-citizenship/services/application/application-forms-guides/imm5709.html
+
+Consult the current instructions before any future professional use. The remaining work includes student identifier applicability, inside-Canada-specific fields, health declarations, education-history reconciliation, authentic PDF control mapping and licensed validation.

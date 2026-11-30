@@ -49,7 +49,7 @@ def validate_guided_value(path: str, state: dict) -> dict:
     value = state["value"]
     plausible = True
     if path in {
-        "identity.has_other_names", "identity.has_national_id",
+        "identity.has_other_names", "identity.has_national_id", "education.has_postsecondary",
         "history.has_previous_relationships", "history.has_foreign_residences",
         "background.unauthorized_stay_study_work", "background.refused_denied_removed",
         "background.previous_canadian_application", "background.criminal_offence",
@@ -61,6 +61,11 @@ def validate_guided_value(path: str, state: dict) -> dict:
         plausible = value in ("yes", "no")
     elif path == "finance.expenses_paid_by":
         plausible = value in ("myself", "parents", "other")
+    elif path in {"education.highest_prior_start_month", "education.highest_prior_end_month"}:
+        try:
+            plausible = date.fromisoformat(value + "-01").isoformat()[:7] == value
+        except (TypeError, ValueError):
+            plausible = False
     elif path in DATE_PATHS:
         try:
             plausible = date.fromisoformat(value).isoformat() == value
@@ -98,6 +103,10 @@ def chronology_conflicts(fields: list[dict]) -> list[str]:
               if f["condition_state"] == "active"
               and f["status"] == "verified_source_value"}
     conflicts = []
+    start = values.get("education.highest_prior_start_month")
+    end = values.get("education.highest_prior_end_month")
+    if start and end and start > end:
+        conflicts.append("prior_education_month_order")
     for first, last, reason in CHRONOLOGY_PAIRS:
         if first not in values or last not in values:
             continue
@@ -152,7 +161,7 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
     # Rejected history is retained for audit, but only live details conflict.
     negative_detail_conflicts = sorted(
         field.canonical_path
-        for section in manifest.sections if section.key == "ircc_background"
+        for section in manifest.sections if section.key in {"ircc_background", "ircc_prior_education"}
         for field in section.fields
         if field.condition and verified_values.get(field.condition.field_path) == "no"
         and any(f.field_path == field.canonical_path and f.review_status != "rejected"
@@ -189,7 +198,7 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
     if declaration_conflict:
         blockers.append("legacy_refusal_declaration_conflict")
     if negative_detail_conflicts:
-        blockers.append("background_negative_details_conflict")
+        blockers.append("negative_declaration_details_conflict")
     chronology = chronology_conflicts(fields)
     if chronology:
         blockers.append("inconsistent_verified_date_order")
