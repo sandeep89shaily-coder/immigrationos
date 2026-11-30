@@ -86,9 +86,8 @@ def _read(db, org_id, case_id):
     for req in matrix["requirements"]:
         key = req["key"]
         policy = decisions.get(key)
-        if policy and (policy.source_template_version != TEMPLATE_VERSION or not policy.reviewed_by_sub):
-            policy = None
-        state = policy.decision if policy else ("review_required" if req["kind"] == "conditional_document" else "required")
+        policy_current = bool(policy and policy.source_template_version == TEMPLATE_VERSION and policy.reviewed_by_sub)
+        state = policy.decision if policy_current else ("review_required" if req["kind"] == "conditional_document" else "required")
         accepted = [r for r in reviews_by_key.get(key, []) if r.decision == "accepted"]
         rejected = [r for r in reviews_by_key.get(key, []) if r.decision == "rejected"]
         # Reviewed document must still be present in the existing matrix's
@@ -117,6 +116,7 @@ def _read(db, org_id, case_id):
                      "applicability_revision": policy.revision if policy else 0,
                      "decision_reason": policy.reason if policy else None,
                      "decision_reviewer": policy.reviewed_by_sub if policy else None,
+                     "applicability_source_current": policy_current,
                      "reviewed_document_ids": sorted(str(r.document_id) for r in accepted),
                      "rejected_document_ids": sorted(str(r.document_id) for r in rejected),
                      "status": status})
