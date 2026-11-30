@@ -66,7 +66,7 @@ function updateIntakeConditions(form){
 const repeatableFields={
  family:[['relationship','Relationship','select','spouse,common_law_partner,child,parent,sibling,other'],['given_name','Given name'],['family_name','Family name'],['date_of_birth','Date of birth','date'],['citizenship','Citizenship']],
  address:[['start_date','From','date'],['end_date','To (leave blank if current)','date'],['line1','Address line'],['city','City'],['region','Province / region'],['country','Country']],
- education:[['start_date','From','date'],['end_date','To','date'],['institution','Institution'],['program','Program'],['country','Country']],
+ education:[['start_date','From','date'],['end_date','To','date'],['institution','Institution'],['program','Program'],['country','Country'],['field_of_study','Field of study'],['city','City'],['region','Province/state'],['credential','Credential']],
  employment:[['start_date','From','date'],['end_date','To','date'],['employer','Employer'],['position','Position'],['country','Country'],['employment_status','Status','select','employed,self_employed,unemployed,student,other']],
  travel:[['start_date','Departure','date'],['end_date','Return','date'],['destination_country','Country visited'],['purpose','Purpose']],
  previous_relationship:[['relationship_type','Former relationship type','select','married,common_law'],['family_name','Former partner family name'],['given_name','Former partner given names'],['date_of_birth','Former partner date of birth','date'],['start_date','Relationship from','date'],['end_date','Relationship to','date']],
