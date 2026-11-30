@@ -304,9 +304,9 @@ def supersede_collection_fact(org_id: UUID, case_id: UUID, fact_id: UUID,
         raise HTTPException(404, "Fact not found")
     path = old.field_path
     if not re.fullmatch(
-        r"(?:repeat_collection\.(?:family|employment)|(?:family|history\.employment)\.r_[a-f0-9]{32}\.[a-z][a-z0-9_]*)", path
+        r"(?:repeat_collection\.(?:family|employment|education|education_selection)|(?:family|history\.(?:employment|education))\.r_[a-f0-9]{32}\.[a-z][a-z0-9_]*)", path
     ):
-        raise HTTPException(422, "Only family and employment collection evidence is supported")
+        raise HTTPException(422, "Only supported collection evidence is eligible")
     live = db.scalars(select(CaseFact).where(
         CaseFact.org_id == org_id, CaseFact.case_id == case_id,
         CaseFact.field_path == path, CaseFact.review_status != "rejected"
@@ -365,17 +365,17 @@ def retire_absent_collection_field(org_id: UUID, case_id: UUID, fact_id: UUID,
         CaseFact.org_id == org_id, CaseFact.case_id == case_id, CaseFact.id == fact_id))
     if fact is None:
         raise HTTPException(404, "Fact not found")
-    match = re.fullmatch(r"(family|history\.employment)\.r_([a-f0-9]{32})\.([a-z][a-z0-9_]*)",
+    match = re.fullmatch(r"(family|history\.employment|history\.education)\.r_([a-f0-9]{32})\.([a-z][a-z0-9_]*)",
                          fact.field_path)
     if match is None:
         raise HTTPException(422, "Only stable collection record fields can be retired")
-    kind = "family" if match[1] == "family" else "employment"
+    kind = "family" if match[1] == "family" else match[1].split(".")[1]
     rid, key = UUID(hex=match[2]), match[3]
     model = FamilyMember if kind == "family" else ApplicantHistory
     query = select(model).where(model.org_id == org_id,
                                model.client_id == case.client_id, model.id == rid)
-    if kind == "employment":
-        query = query.where(model.kind == "employment")
+    if kind != "family":
+        query = query.where(model.kind == kind)
     row = db.scalar(query.with_for_update().execution_options(populate_existing=True))
     if kind == "family" and key not in FAMILY_FIELDS:
         raise HTTPException(422, "Unknown family field")
@@ -383,6 +383,11 @@ def retire_absent_collection_field(org_id: UUID, case_id: UUID, fact_id: UUID,
         "start_date", "end_date", "employer", "position", "country", "city", "employment_status"
     }:
         raise HTTPException(422, "Unknown employment field")
+    if kind == "education" and key not in {
+        "start_date", "end_date", "institution", "country", "program", "credential",
+        "field_of_study", "city", "region"
+    }:
+        raise HTTPException(422, "Unknown education field")
     if row is not None:
         value = getattr(row, key) if kind == "family" else row.details.get(key)
         if value is not None:
