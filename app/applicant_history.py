@@ -52,6 +52,9 @@ class Education(Period):
     country: str = Field(min_length=1, max_length=100)
     program: str = Field(min_length=1, max_length=160)
     credential: str | None = Field(default=None, max_length=120)
+    field_of_study: str | None = Field(default=None, min_length=1, max_length=160)
+    city: str | None = Field(default=None, min_length=1, max_length=100)
+    region: str | None = Field(default=None, min_length=1, max_length=100)
 
 
 class Employment(Period):
