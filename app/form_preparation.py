@@ -22,6 +22,7 @@ from app.form_manifest import MANIFESTS
 from app.manifest_mapping import resolve_manifest_evidence
 from app.form_mapping import FormMappingBlocked
 from app.collection_review import case_collection_reviews
+from app.education_reconciliation import case_education_reconciliation
 from app.ircc_registry import REGISTRY
 from app.main import record_event
 from app.models import Case, CaseDocument, CaseFact, CaseIssue
@@ -147,6 +148,10 @@ def _render_snapshot(db, org_id, case_id):
     active_collections = [c for c in collections if c["has_collection_activity"]]
     if any(not c["reviewed_internal_collection"] for c in active_collections):
         blocked.append("repeat_collection_review_unresolved")
+    education_review = case_education_reconciliation(
+        db, case, next(c for c in collections if c["kind"] == "education"),
+        coverage["fields"], facts, docs, scans)
+    blocked.extend(education_review["blockers"])
     data = {"case_id": str(case_id), "package_id": str(pkg.id),
             "form_code": source.code, "source_revision": source.revision_label,
             "source_observed_on": source.last_checked.isoformat(),
@@ -162,6 +167,7 @@ def _render_snapshot(db, org_id, case_id):
             "manifest_unresolved_condition_count": sum(
                 x["status"] == "unresolved_condition" for x in coverage["fields"]),
             "repeat_collection_reviews": active_collections,
+            "education_reconciliation": education_review,
             "blockers": sorted(set(blocked))}
     digest = hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True,
                                        separators=(",", ":")).encode("utf-8")).hexdigest()
@@ -189,6 +195,7 @@ def _view(packet):
             "manifest_field_count": packet.field_snapshot.get("manifest_field_count"),
             "manifest_verified_field_count": packet.field_snapshot.get("manifest_verified_field_count"),
             "repeat_collection_reviews": packet.field_snapshot.get("repeat_collection_reviews", []),
+            "education_reconciliation": packet.field_snapshot.get("education_reconciliation"),
             "blockers": packet.blocker_snapshot,
             "verified_subset_complete": packet.verified_subset_complete,
             "created_at": packet.created_at.isoformat(),
@@ -247,7 +254,7 @@ def capture_packet(org_id: UUID, case_id: UUID, payload: CapturePacket, response
             "fields", "manifest_fields", "manifest_version", "manifest_sha256",
             "manifest_coverage_sha256", "manifest_evidence_sha256",
             "manifest_evidence_field_count", "manifest_field_count",
-            "manifest_verified_field_count", "repeat_collection_reviews")},
+            "manifest_verified_field_count", "repeat_collection_reviews", "education_reconciliation")},
         blocker_snapshot=snapshot["blockers"], verified_subset_complete=True,
         created_by_sub=access.principal.sub)
     db.add(pkt)
