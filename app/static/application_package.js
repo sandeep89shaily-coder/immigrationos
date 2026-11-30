@@ -6,6 +6,7 @@ const reqRoot=()=>q()+'/cases/'+encodeURIComponent(S.caseId)+'/requirements';
 async function renderPackage(){
  const pkg=await api(pkgRoot());
  S.activePackage=pkg;
+ S.activePackageCheckpoint=null;
  const requirements=pkg.initialized?await api(reqRoot()):null;
  S.activeRequirements=requirements;
  const prep=pkg.initialized?await api(q()+'/cases/'+encodeURIComponent(S.caseId)+'/form-preparation/preview'):null;
@@ -303,7 +304,7 @@ function pkgCollectionProof(kind){
 
 async function pkgCaptureCheckpoint(){
  const current=S.activePackageCheckpoint, url=pkgRoot();
- if(!current?.internal_checkpoint_ready)return toast('Resolve all package checkpoint blockers first');
+ if(!current?.internal_checkpoint_ready||current.case_id!==S.caseId||current.org_id!==S.org)return toast('Resolve package checkpoint blockers and reload the current case first');
  if(!confirm('I independently reviewed the current official sources and recorded evidence. This checkpoint is internal only; it is not an official completed form, signature or filing authorization.'))return;
  if(pkgRoot()!==url)return toast('Case changed; reopen the package.');
  await api(url+'/internal-review',{method:'POST',body:{
