@@ -440,8 +440,21 @@ if(action==='seedDemo'){if(!confirm('Create fictional demonstration clients, cas
  }
  if(action.startsWith('intakeDecision:')){
   const [,submissionId,path,decision]=action.split(':');
-  if(!confirm((decision==='accept'?'Accept as an UNVERIFIED pending fact?':'Dismiss this client-reported answer?')+
-     ' No IRCC field will be approved automatically.'))return;
+  if(decision==='accept'){
+    const caseId=S.caseId, orgRoot=q(), endpoint=orgRoot+'/cases/'+caseId;
+    const submissions=await api(endpoint+'/portal/submissions');
+    const names=new Map((S.data.docs||[]).map(doc=>[doc.id,doc.filename]));
+    const cleared=submissions.filter(x=>x.scan_status==='cleared').map(x=>[x.document_id,names.get(x.document_id)||('Document '+x.document_id.slice(0,8))]);
+    modal('<h2>Accept client answer as pending evidence</h2><p>'+h(path)+'</p><p>Attach a cleared case source if available. Acceptance does not verify the answer; compare the document and review the fact separately.</p><form>'+
+      selectField('document_id','Optional cleared source',[['','No document (unverified suggestion)'],...cleared])+
+      actions('Accept pending fact')+'</form>',async form=>{
+        if(S.caseId!==caseId||q()!==orgRoot)throw new Error('Case changed; reopen intake review');
+        await api(endpoint+'/study-intake/'+submissionId+'/answers/'+encodeURIComponent(path)+'/decide',
+          {method:'POST',body:{decision:'accept',document_id:values(form).document_id||null}});
+      });
+    return;
+  }
+  if(!confirm('Dismiss this client-reported answer? No IRCC field will be approved automatically.'))return;
   await api(q()+'/cases/'+S.caseId+'/study-intake/'+submissionId+
     '/answers/'+encodeURIComponent(path)+'/decide',{method:'POST',body:{decision}});
   await render();return toast(decision==='accept'?'Answer added as pending fact':'Answer dismissed');

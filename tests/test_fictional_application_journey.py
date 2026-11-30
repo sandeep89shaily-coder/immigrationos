@@ -1,0 +1,189 @@
+"""Cross-module fictional study-permit journeys, never a filing acceptance test.
+
+Uses the real HTTP routes and persisted scan records; only the external
+malware-scanner verdict is simulated. No real clients, government submission
+or commercial PDF engine. Exercises both study-permit filing contexts.
+"""
+from uuid import UUID
+
+from cryptography.fernet import Fernet
+import pytest
+
+from app import portal
+from app.form_manifest import MANIFESTS
+from app.imm5476_case_preview import CANONICAL_FIELDS
+from app.imm5476_paid_cicc_poc import FICTIONAL_VALUES
+from app.malware_scan import ScanVerdict
+from app.settings import get_settings
+from tests.test_application_package import start
+from tests.test_portal import case_with_email, invite, claim
+from tests.test_study_intake import _submit, SYNTHETIC_ANSWERS
+
+
+def ok(response, code=200):
+    assert response.status_code == code, response.text
+    return response.json()
+
+
+@pytest.mark.parametrize("context,code", [
+    ("outside_canada", "IMM1294"), ("inside_canada", "IMM5709"),
+])
+def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
+    client, who, _ = api
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, "uploads_enabled", True)
+    monkeypatch.setattr(cfg, "document_encryption_key", Fernet.generate_key().decode())
+    monkeypatch.setattr(cfg, "document_storage_root", str(tmp_path))
+
+    org, case = case_with_email(api, "journey-" + code.lower())
+    staff = dict(who)
+    root = f"/api/v1/orgs/{org}/cases/{case}"
+    client_root = f"/api/v1/client/cases/{case}"
+    pkg = ok(start(client, root + "/package", context=context), 201)
+    assert [x["code"] for x in pkg["forms"]] == [code, "IMM5476"]
+    client_id = next(c["client_id"] for c in ok(client.get(f"/api/v1/orgs/{org}/cases"))
+                     if c["id"] == case)
+
+    study = {
+        "identity.given_name": FICTIONAL_VALUES["applicant_given"],
+        "identity.family_name": FICTIONAL_VALUES["applicant_family"],
+        "identity.date_of_birth": FICTIONAL_VALUES["applicant_dob"],
+        "identity.citizenship": "Fictionland",
+        "identity.passport_number": "FICTIONAL-PASSPORT",
+        "identity.passport_issuing_country": "Fictionland",
+        "identity.passport_issue_date": "2021-01-01",
+        "identity.passport_expiry_date": "2031-01-01",
+        "education.institution": "Fictional College",
+        "education.dli_number": "O123456789012",
+        "education.program_start_date": "2027-09-01",
+        "education.program_end_date": "2029-06-01",
+        "finance.tuition_cad": "15000.00",
+        "finance.available_funds_cad": "30000.00",
+        "identity.has_other_names": "no",
+        "identity.has_national_id": "no",
+        "history.has_previous_relationships": "no",
+        "history.has_foreign_residences": "no",
+    }
+    rep = {path: FICTIONAL_VALUES[key] for key, path in CANONICAL_FIELDS.items()}
+    rep.update({"representation.operation": "appoint",
+                "representation.representative_type": "paid_cicc"})
+    evidence = {**study, **rep}
+    assert set(study) <= {f.canonical_path for s in MANIFESTS[code].sections for f in s.fields}
+    family = {"relationship": "child", "given_name": "Fictional",
+              "family_name": "Example"}
+    employment = {"start_date": "2023-01-01", "employer": "Fictional Employer",
+                  "position": "Tester", "country": "Fictionland",
+                  "employment_status": "employed"}
+
+    # Public API upload and encrypted storage, not direct database seeding.
+    req = ok(client.post(root + "/portal/requests", json={
+        "title": "Fictional evidence worksheet", "document_type": "other",
+        "instructions": "Synthetic test values exclusively"}), 201)
+    invitation = invite(client, org, case)
+    ok(claim(client, who, invitation["invite_token"], sub="journey-" + code.lower() + "-client"))
+    answers = {**SYNTHETIC_ANSWERS, **{k: study[k] for k in SYNTHETIC_ANSWERS if k in study}}
+    submitted = ok(_submit(client, case, fields=answers), 201)
+    worksheet = ("FICTIONAL EVIDENCE ONLY\n" + "\n".join(
+        f"{k}: {v}" for k, v in sorted(evidence.items())) +
+        "\n" + str(family) + "\n" + str(employment)).encode()
+    upload = ok(client.post(client_root + f"/requests/{req['id']}/upload",
+                            files={"file": ("fictional-evidence.txt", worksheet, "text/plain")}), 201)
+    assert upload["scan_status"] == "quarantined"
+    assert client.get(root + "/form-preparation/preview").status_code == 404
+    who.update(staff)
+    doc = upload["document_id"]
+    assert client.get(root + f"/documents/{doc}/download").status_code == 423
+    decisions = root + f"/study-intake/{submitted['id']}/answers"
+    assert client.post(decisions + "/identity.given_name/decide", json={
+        "decision": "accept", "document_id": doc}).status_code == 423
+    before = ok(client.get(root + "/form-preparation/preview"))
+    assert not before["verified_subset_complete"]
+    monkeypatch.setattr(portal, "scan_bytes", lambda raw: ScanVerdict(
+        status="cleared", engine="fictional-test-scanner"))
+    scanned = ok(client.post(root + f"/portal/submissions/{upload['id']}/scan"))
+    assert scanned["scan_status"] == "cleared"
+
+    # Even a scan-cleared linked answer remains pending until separately reviewed.
+    accepted = ok(client.post(decisions + "/identity.given_name/decide",
+                              json={"decision": "accept", "document_id": doc}), 201)
+    assert accepted["fact_status"] == "pending"
+    assert accepted["source_document_id"] == doc
+    pending = next(f for f in ok(client.get(root + "/facts"))
+                   if f["id"] == accepted["created_fact_id"])
+    assert pending["document_id"] == doc and pending["review_status"] == "pending"
+    for path in answers:
+        if path != "identity.given_name":
+            ok(client.post(decisions + f"/{path}/decide", json={"decision": "dismiss"}), 201)
+
+    def verify(fid):
+        result = ok(client.post(root + f"/facts/{fid}/review", json={"status": "verified"}))
+        assert result["review_status"] == "verified"
+
+    def add(path, value):
+        fact = ok(client.post(root + "/facts", json={
+            "field_path": path, "value": value, "document_id": doc}), 201)
+        assert fact["review_status"] == "pending"
+        verify(fact["id"])
+        return fact["id"]
+
+    verify(accepted["created_fact_id"])
+    # A rejected historical suggestion is retained for audit, not counted
+    # as competing evidence. This previously blocked the manifest resolver.
+    historical = ok(client.post(root + "/facts", json={
+        "field_path": "identity.given_name", "value": study["identity.given_name"]}), 201)
+    ok(client.post(root + f"/facts/{historical['id']}/review", json={"status": "rejected"}))
+    for path, value in evidence.items():
+        if path != "identity.given_name":
+            add(path, value)
+
+    family_row = ok(client.post(f"/api/v1/orgs/{org}/clients/{client_id}/family",
+                                json=family), 201)
+    history_root = f"/api/v1/orgs/{org}/clients/{client_id}/histories"
+    employment_row = ok(client.post(history_root + "/employment",
+                                    json={"details": employment}), 201)
+    blocked = ok(client.get(root + "/form-preparation/preview"))
+    assert "repeat_collection_review_unresolved" in blocked["blockers"]
+    for key in family:
+        fact = ok(client.post(root + f"/family/{family_row['id']}/fields/{key}/evidence",
+                              json={"document_id": doc}), 201)
+        verify(fact["fact_id"])
+    for key, value in employment.items():
+        add(f"history.employment.r_{UUID(employment_row['id']).hex}.{key}", value)
+    reviews = ok(client.get(root + "/repeat-collection-review"))["collections"]
+    for row in reviews:
+        add(row["review_fact_path"], row["collection_sha256"])
+    assert all(r["reviewed_internal_collection"] for r in
+               ok(client.get(root + "/repeat-collection-review"))["collections"])
+
+    prep = root + "/form-preparation"
+    study_preview = ok(client.get(prep + "/preview"))
+    assert study_preview["verified_subset_complete"], study_preview["blockers"]
+    study_packet = ok(client.post(prep + "/packets", json={
+        "expected_sha256": study_preview["snapshot_sha256"],
+        "acknowledge_internal_subset_only": True}), 201)
+    assert not study_packet["submission_supported"]
+
+    rep_root = root + "/ircc/IMM5476"
+    rep_preview = ok(client.get(rep_root + "/preparation"))
+    assert rep_preview["internal_data_bridge_ready"], rep_preview["blockers"]
+    rep_packet = ok(client.post(rep_root + "/packets", json={
+        "expected_sha256": rep_preview["snapshot_sha256"],
+        "acknowledge_internal_only": True}), 201)
+    assert rep_packet["verified_scenario_choices"]
+    assert not rep_packet["submission_supported"]
+    assert not ok(client.get(root + "/package"))["submission_supported"]
+
+    # A conflicting value must invalidate both snapshots, including history
+    # currentness, while preserving the historical stored field values.
+    add("identity.given_name", "Changed fictional name")
+    assert not ok(client.get(prep + "/preview"))["verified_subset_complete"]
+    assert not ok(client.get(rep_root + "/preparation"))["internal_data_bridge_ready"]
+    old_study = ok(client.get(prep + "/packets"))[0]
+    old_rep = ok(client.get(rep_root + "/packets"))[0]
+    assert not old_study["matches_current_snapshot"]
+    assert not old_rep["is_current"]
+    assert old_study["fields"] == study_packet["fields"]
+    assert old_rep["fields"] == rep_packet["fields"]
+    who.update(sub="unassigned-outsider", email="outsider@example.test")
+    assert client.get(prep + "/packets").status_code == 404
+    assert client.get(rep_root + "/packets").status_code == 404

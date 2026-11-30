@@ -42,6 +42,11 @@ def resolve_manifest_evidence(
     This is an internal review convention, not proof of real-world completeness.
     """
     facts = tuple(facts)
+    # Validate scope even for historical facts. A rejected suggestion is
+    # retained for audit but is not active evidence or an active repeat item.
+    if any(f.org_id != org_id or f.case_id != case_id for f in facts):
+        raise FormMappingBlocked("Evidence belongs to a different matter or firm")
+    facts = tuple(f for f in facts if f.review_status != "rejected")
     documents = tuple(documents)
     parents: set[str] = set()
     for section in manifest.sections:

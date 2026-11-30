@@ -200,3 +200,27 @@ def test_cannot_omit_indexed_records_or_hide_them_under_inactive_parent():
         resolve(manifest(), org, case, docs, facts, scans, {"history": 1})
     with pytest.raises(FormMappingBlocked, match="outside declared count"):
         resolve(manifest(), org, case, docs, facts, scans)
+
+
+def test_rejected_history_is_inactive_but_must_still_be_case_scoped():
+    org, case, docs, facts, scans, add = fixture()
+    add("identity.given_name", "Sample")
+    add("identity.has_alias", "no")
+    add("history.has_employment", "no")
+    initial = resolve(manifest(), org, case, docs, facts, scans)
+    for path, value in [
+        ("identity.given_name", "Obsolete"),
+        ("identity.has_alias", "yes"),
+        ("history.employer.items.9", "Historical rejected record"),
+    ]:
+        add(path, value, scan="quarantined")
+        facts[-1].review_status = "rejected"
+        facts[-1].reviewed_by_sub = "fictional-reviewer"
+    assert resolve(manifest(), org, case, docs, facts, scans).snapshot_sha256 == initial.snapshot_sha256
+    facts[-1].case_id = uuid4()
+    with pytest.raises(FormMappingBlocked, match="different matter"):
+        resolve(manifest(), org, case, docs, facts, scans)
+    facts[-1].case_id = case
+    facts[0].review_status = "rejected"
+    with pytest.raises(FormMappingBlocked, match="Missing or contradictory"):
+        resolve(manifest(), org, case, docs, facts, scans)
