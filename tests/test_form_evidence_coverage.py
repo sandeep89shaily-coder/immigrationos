@@ -276,3 +276,56 @@ def test_financing_amount_syntax_is_review_only(path, value, valid):
     if not valid:
         assert state["value"] is None
         assert state["document_ids"] == []
+
+
+@pytest.mark.parametrize("code,context", [("IMM1294","outside_canada"),("IMM5709","inside_canada")])
+def test_refusal_scope_and_conflicting_hidden_background_details(api, monkeypatch, code, context):
+    client, _, factory = api
+    org, case, _ = make_case(api, "background-" + uuid4().hex[:10])
+    old = add_fact(api, org, case, "history.prior_refusal", "no")
+    new = add_fact(api, org, case, "background.refused_denied_removed", "no")
+    detail = add_fact(api, org, case, "background.refused_denied_removed_details", "Fictional case explanation")
+    scans = {old: "cleared", detail: "cleared"}
+    monkeypatch.setattr(coverage, "scan_status_by_document", lambda *args: scans)
+    url = endpoint(org, case, code, context)
+    data = client.get(url).json()
+    fields = {f["canonical_path"]: f for f in data["fields"]}
+    assert fields["background.refused_denied_removed"]["status"] == "source_scan_not_cleared"
+    assert fields["background.refused_denied_removed_details"]["status"] == "unresolved_condition"
+    scans[new] = "cleared"
+    with factory() as db:
+        db.query(CaseFact).filter(CaseFact.document_id == old).one().value = "yes"
+        db.commit()
+    data = client.get(url).json()
+    assert "legacy_refusal_declaration_conflict" in data["blockers"]
+    assert "background_negative_details_conflict" in data["blockers"]
+    fields = {f["canonical_path"]: f for f in data["fields"]}
+    assert fields["background.refused_denied_removed_details"]["value"] is None
+    assert fields["background.refused_denied_removed_details"]["document_ids"] == []
+    assert "Fictional case explanation" not in str(data)
+    with factory() as db:
+        db.query(CaseFact).filter(CaseFact.document_id == new).one().value = "yes"
+        db.commit()
+    data = client.get(url).json()
+    assert "legacy_refusal_declaration_conflict" not in data["blockers"]
+    assert "background_negative_details_conflict" not in data["blockers"]
+    fields = {f["canonical_path"]: f for f in data["fields"]}
+    assert fields["background.refused_denied_removed_details"]["value"] == "Fictional case explanation"
+    assert not data["entire_official_form_complete"]
+    assert not data["submission_supported"]
+
+
+@pytest.mark.parametrize("path", [
+    "background.unauthorized_stay_study_work", "background.refused_denied_removed",
+    "background.previous_canadian_application", "background.criminal_offence",
+    "background.military_security_service", "background.violent_organization_association",
+    "background.ill_treatment_or_desecration",
+])
+def test_background_declarations_require_unambiguous_reviewed_yes_no(path):
+    for value in ("yes", "no", "unsure", "unknown"):
+        result = coverage.validate_guided_value(path, {
+            "status": "verified_source_value", "value": value,
+            "evidence_ids": ["fixture"], "document_ids": ["fixture"], "source_hashes": ["fixture"]})
+        assert (result["status"] == "verified_source_value") == (value in ("yes", "no"))
+        if value not in ("yes", "no"):
+            assert result["value"] is None and not result["evidence_ids"]
