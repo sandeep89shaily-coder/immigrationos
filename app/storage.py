@@ -14,6 +14,8 @@ from fastapi import HTTPException
 from app.settings import get_settings
 
 MAX_BYTES = 8 * 1024 * 1024
+# Fernet base64 envelope overhead, rounded above maximum valid token size.
+MAX_TOKEN_BYTES = ((MAX_BYTES + 128 + 2) // 3) * 4
 ALLOWED = {
     "application/pdf": (".pdf", lambda b: b.startswith(b"%PDF-")),
     "image/png": (".png", lambda b: b.startswith(b"\x89PNG\r\n\x1a\n")),
@@ -60,7 +62,14 @@ def load_blob(key: str) -> bytes:
     if len(key) != 32 or not all(ch in '0123456789abcdef' for ch in key):
         raise HTTPException(status_code=404, detail="Document not found")
     try:
-        return cipher.decrypt((root / key).read_bytes())
+        with (root / key).open("rb") as stream:
+            token = stream.read(MAX_TOKEN_BYTES + 1)
+        if len(token) > MAX_TOKEN_BYTES:
+            raise InvalidToken
+        raw = cipher.decrypt(token)
+        if not raw or len(raw) > MAX_BYTES:
+            raise InvalidToken
+        return raw
     except (FileNotFoundError, InvalidToken):
         raise HTTPException(status_code=404, detail="Document not found") from None
 
