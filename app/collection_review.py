@@ -10,7 +10,11 @@ from app.form_mapping import FormMappingBlocked, resolve_verified_form_fields
 from app.models import CaseDocument, CaseFact
 from app.repeatable_intake_models import ClientRepeatableDecision, ClientRepeatableProposal
 
-KINDS = ("family", "employment")
+KINDS = ("family", "employment", "education")
+HISTORY_REQUIRED = {
+    "employment": ("start_date", "employer", "position", "country", "employment_status"),
+    "education": ("start_date", "institution", "program", "country"),
+}
 FAMILY_FIELDS = ("relationship", "given_name", "family_name", "date_of_birth", "citizenship")
 
 
@@ -44,15 +48,14 @@ def collection_review(*, case, kind, records, facts, documents, scans,
                        for k in FAMILY_FIELDS[:3]):
                 raise FormMappingBlocked("Required family fields missing")
         else:
-            if row.kind != "employment":
-                raise FormMappingBlocked("Invalid employment record category")
+            if row.kind != kind:
+                raise FormMappingBlocked("Invalid history record category")
             fields = dict(row.details)
             if not all(isinstance(fields.get(k), str) and fields[k].strip()
-                       for k in ("start_date", "employer", "position", "country",
-                                 "employment_status")):
-                raise FormMappingBlocked("Required employment fields missing")
+                       for k in HISTORY_REQUIRED[kind]):
+                raise FormMappingBlocked("Required history fields missing")
         prefix = (f"family.r_{row.id.hex}" if kind == "family"
-                  else f"history.employment.r_{row.id.hex}")
+                  else f"history.{kind}.r_{row.id.hex}")
         for k, value in fields.items():
             if value is None:
                 continue
@@ -73,7 +76,7 @@ def collection_review(*, case, kind, records, facts, documents, scans,
     if case.status == "closed":
         blockers.append("case_closed")
     # A live source for an absent row/field cannot be silently ignored.
-    prefix = "family.r_" if kind == "family" else "history.employment.r_"
+    prefix = "family.r_" if kind == "family" else f"history.{kind}.r_"
     if any(f.field_path.startswith(prefix) and f.field_path not in expected for f in facts):
         blockers.append("unmatched_collection_evidence")
         present = True
@@ -116,6 +119,9 @@ def case_collection_reviews(db, case, scans, *, facts=None, documents=None):
     employment = db.scalars(select(ApplicantHistory).where(
         ApplicantHistory.org_id == org, ApplicantHistory.client_id == client,
         ApplicantHistory.kind == "employment")).all()
+    education = db.scalars(select(ApplicantHistory).where(
+        ApplicantHistory.org_id == org, ApplicantHistory.client_id == client,
+        ApplicantHistory.kind == "education")).all()
     proposals = db.scalars(select(ClientRepeatableProposal).where(
         ClientRepeatableProposal.org_id == org, ClientRepeatableProposal.case_id == cid,
         ClientRepeatableProposal.kind.in_(KINDS))).all()
@@ -123,7 +129,7 @@ def case_collection_reviews(db, case, scans, *, facts=None, documents=None):
         ClientRepeatableDecision.org_id == org, ClientRepeatableDecision.case_id == cid)).all()
     decided = {d.proposal_id for d in decisions}
     results = []
-    for kind, records in (("family", family), ("employment", employment)):
+    for kind, records in (("family", family), ("employment", employment), ("education", education)):
         try:
             result = collection_review(
                 case=case, kind=kind, records=records, facts=facts,
