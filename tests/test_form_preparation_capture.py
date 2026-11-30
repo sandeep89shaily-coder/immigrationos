@@ -70,6 +70,7 @@ def test_preparation_snapshot_captures_verified_subset_only(api, monkeypatch):
     monkeypatch.setattr(prep, "_scan_map", lambda db, org_id, case_id: {doc_id: "cleared"})
     snapshot = client.get(root + "/preview")
     assert snapshot.status_code == 200, snapshot.text
+    assert snapshot.headers["Cache-Control"] == "no-store"
     data = snapshot.json()
     assert data["verified_subset_complete"] is True
     assert data["manifest_field_count"] == 40
@@ -83,6 +84,7 @@ def test_preparation_snapshot_captures_verified_subset_only(api, monkeypatch):
         "expected_sha256": data["snapshot_sha256"],
         "acknowledge_internal_subset_only": True})
     assert created.status_code == 201, created.text
+    assert created.headers["Cache-Control"] == "no-store"
     assert created.json()["fields"] == data["fields"]
     assert created.json()["manifest_fields"] == data["manifest_fields"]
     assert created.json()["manifest_sha256"] == data["manifest_sha256"]
