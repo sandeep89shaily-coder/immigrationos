@@ -9,7 +9,7 @@ import json
 from datetime import date
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -32,7 +32,7 @@ from app.schemas import Role
 router = APIRouter(prefix="/api/v1/orgs/{org_id}/cases/{case_id}/form-preparation",
                    tags=["form-preparation"])
 EDITORS = {Role.owner, Role.admin, Role.consultant}
-MAPPING_VERSION = "canonical-study-reviewed-manifest-v3"
+MAPPING_VERSION = "canonical-study-reviewed-manifest-v4"
 MAX_SNAPSHOTS = 30
 
 
@@ -119,6 +119,10 @@ def _render_snapshot(db, org_id, case_id):
         scan_status=scans, open_issue_count=len(issues))
     if not coverage["verified_internal_subset"]:
         blocked.append("current_internal_manifest_unresolved")
+    # Surface actionable consistency blockers without revealing hidden details.
+    blocked.extend(b for b in coverage.get("blockers", []) if b in {
+        "legacy_refusal_declaration_conflict", "background_negative_details_conflict",
+        "inconsistent_verified_date_order"})
     if coverage["source_recheck_required"]:
         blocked.append("current_internal_manifest_source_stale")
     # A complete INTERNAL evidence subset must also resolve through the
@@ -167,7 +171,7 @@ def _render_snapshot(db, org_id, case_id):
             "official_pdf_autofill_supported": False,
             "official_ircc_validation_verified": False,
             "submission_supported": False,
-            "warning": "The current partial 28-field internal manifest and legacy preview are checked together. This is not a complete official IRCC form; no validated PDF, barcode or submission."}
+            "warning": "The current partial 40-field internal manifest and legacy preview are checked together. This is not a complete official IRCC form; no validated PDF, barcode or submission."}
 
 
 def _view(packet):
@@ -194,16 +198,20 @@ def _view(packet):
 
 
 @router.get("/preview")
-def preview_packet(org_id: UUID, case_id: UUID, db: Session = Depends(get_db),
+def preview_packet(org_id: UUID, case_id: UUID, response: Response,
+                   db: Session = Depends(get_db),
                    access: OrgAccess = Depends(get_org_access)):
     allow(access, READ_ROLES)
+    response.headers["Cache-Control"] = "no-store"
     return _render_snapshot(db, org_id, case_id)
 
 
 @router.get("/packets")
-def list_packets(org_id: UUID, case_id: UUID, db: Session = Depends(get_db),
+def list_packets(org_id: UUID, case_id: UUID, response: Response,
+                 db: Session = Depends(get_db),
                  access: OrgAccess = Depends(get_org_access)):
     allow(access, READ_ROLES)
+    response.headers["Cache-Control"] = "no-store"
     _context(db, org_id, case_id)
     packets = db.scalars(select(FormPreparationPacket).where(
         FormPreparationPacket.org_id == org_id,
@@ -218,10 +226,11 @@ def list_packets(org_id: UUID, case_id: UUID, db: Session = Depends(get_db),
 
 
 @router.post("/packets", status_code=201)
-def capture_packet(org_id: UUID, case_id: UUID, payload: CapturePacket,
+def capture_packet(org_id: UUID, case_id: UUID, payload: CapturePacket, response: Response,
                    db: Session = Depends(get_db),
                    access: OrgAccess = Depends(get_org_access)):
     allow(access, EDITORS)
+    response.headers["Cache-Control"] = "no-store"
     if not payload.acknowledge_internal_subset_only:
         raise HTTPException(422, "Acknowledge that this is not an official IRCC form")
     snapshot = _render_snapshot(db, org_id, case_id)

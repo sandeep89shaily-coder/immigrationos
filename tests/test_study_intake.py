@@ -268,7 +268,7 @@ def test_source_anchored_alias_and_national_id_branch_validation(api):
     org, case, staff = _open_client(api, "expanded-questionnaire-validation")
     schema = client.get(_client_url(case)).json()
     assert schema["template_version"] == TEMPLATE_VERSION
-    assert len(schema["fields"]) == 41
+    assert len(schema["fields"]) == 43
     for path in ("identity.other_family_name", "identity.national_id_number",
                  "identity.national_id_country", "finance.expenses_payer_details"):
         q=next(f for f in schema["fields"] if f["path"]==path)
@@ -339,7 +339,7 @@ def test_official_background_declarations_and_inactive_details(api):
     org, case, staff = _open_client(api, "background-declaration-case")
     schema=client.get(_client_url(case)).json()
     assert schema["template_version"] == TEMPLATE_VERSION
-    assert len(schema["fields"]) == 41
+    assert len(schema["fields"]) == 43
     controls = [
         "background.unauthorized_stay_study_work",
         "background.previous_canadian_application",
@@ -427,3 +427,18 @@ def test_accept_answer_cleared_source_is_optional_and_case_scoped(api):
         assert fact.review_status == "pending"
         assert fact.reviewed_by_sub is None
     assert client.post(root, json={"decision": "accept", "document_id": doc}).status_code == 409
+
+
+def test_broader_refusal_declaration_requires_details_and_cannot_contradict_legacy():
+    from app.study_intake import validate_answers
+    from fastapi import HTTPException
+    import pytest
+    values = {**SYNTHETIC_ANSWERS, "history.prior_refusal": "yes",
+              "history.prior_refusal_details": "Fictional visa refusal"}
+    with pytest.raises(HTTPException):
+        validate_answers({**values, "background.refused_denied_removed": "no"})
+    with pytest.raises(HTTPException):
+        validate_answers({**values, "background.refused_denied_removed": "yes"})
+    accepted = validate_answers({**values, "background.refused_denied_removed": "yes",
+        "background.refused_denied_removed_details": "Fictional visa refusal and entry history"})
+    assert accepted["background.refused_denied_removed"] == "yes"

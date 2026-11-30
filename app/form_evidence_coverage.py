@@ -51,6 +51,10 @@ def validate_guided_value(path: str, state: dict) -> dict:
     if path in {
         "identity.has_other_names", "identity.has_national_id",
         "history.has_previous_relationships", "history.has_foreign_residences",
+        "background.unauthorized_stay_study_work", "background.refused_denied_removed",
+        "background.previous_canadian_application", "background.criminal_offence",
+        "background.military_security_service", "background.violent_organization_association",
+        "background.ill_treatment_or_desecration",
     }:
         # "unsure" is an unresolved instruction-level declaration, never a
         # verified Boolean condition that can dismiss dependent questions.
@@ -65,7 +69,7 @@ def validate_guided_value(path: str, state: dict) -> dict:
     elif path in MONEY_PATHS:
         try:
             money = Decimal(value)
-            plausible = (money.is_finite() and money >= 0
+            plausible = (money.is_finite() and 0 <= money <= Decimal("999999999")
                          and money.as_tuple().exponent >= -2)
         except (InvalidOperation, TypeError):
             plausible = False
@@ -135,6 +139,24 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
                               selected, scoped_documents, scan_status))
             if state["status"] == "verified_source_value":
                 verified_values[field.canonical_path] = state["value"]
+    # Legacy refusal-only evidence never substitutes for the broader Q2b
+    # declaration. An affirmative legacy fact cannot disappear behind "no".
+    legacy = [f for f in scoped_facts if f.field_path == "history.prior_refusal"
+              and f.review_status != "rejected"]
+    legacy_details = [f for f in scoped_facts if f.field_path == "history.prior_refusal_details"
+                      and f.review_status != "rejected" and (f.value or "").strip()]
+    declaration_conflict = (verified_values.get("background.refused_denied_removed") == "no"
+                            and (any((f.value or "").strip() == "yes" for f in legacy)
+                                 or bool(legacy_details)))
+    # Inactive sensitive follow-up evidence must not be silently discarded.
+    # Rejected history is retained for audit, but only live details conflict.
+    negative_detail_conflicts = sorted(
+        field.canonical_path
+        for section in manifest.sections if section.key == "ircc_background"
+        for field in section.fields
+        if field.condition and verified_values.get(field.condition.field_path) == "no"
+        and any(f.field_path == field.canonical_path and f.review_status != "rejected"
+                and (f.value or "").strip() for f in scoped_facts))
     expanded = expand_manifest(manifest, verified_values)
     fields = []
     for section in expanded:
@@ -164,6 +186,10 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
                      "invalid_evidence_value", "missing_case_document",
                      "source_scan_not_cleared"}
     blockers = []
+    if declaration_conflict:
+        blockers.append("legacy_refusal_declaration_conflict")
+    if negative_detail_conflicts:
+        blockers.append("background_negative_details_conflict")
     chronology = chronology_conflicts(fields)
     if chronology:
         blockers.append("inconsistent_verified_date_order")
@@ -198,8 +224,9 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
         "verified_internal_subset": verified == len(applicable) and not unresolved_sections
             and all(f["status"] != "unresolved_condition" for f in fields) and not (
             case.status == "closed" or open_issue_count
-            or meta["source_recheck_required"] or chronology),
+            or meta["source_recheck_required"] or chronology or declaration_conflict or negative_detail_conflicts),
         "chronology_conflicts": chronology,
+        "background_negative_details_conflicts": negative_detail_conflicts,
         "blockers": sorted(set(blockers)),
         "entire_official_form_complete": False,
         "pdf_export_available": False,
