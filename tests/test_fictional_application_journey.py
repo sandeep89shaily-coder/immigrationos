@@ -93,6 +93,9 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     who.update(staff)
     doc = upload["document_id"]
     assert client.get(root + f"/documents/{doc}/download").status_code == 423
+    decisions = root + f"/study-intake/{submitted['id']}/answers"
+    assert client.post(decisions + "/identity.given_name/decide", json={
+        "decision": "accept", "document_id": doc}).status_code == 423
     before = ok(client.get(root + "/form-preparation/preview"))
     assert not before["verified_subset_complete"]
     monkeypatch.setattr(portal, "scan_bytes", lambda raw: ScanVerdict(
@@ -100,14 +103,14 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     scanned = ok(client.post(root + f"/portal/submissions/{upload['id']}/scan"))
     assert scanned["scan_status"] == "cleared"
 
-    # Intake answers alone cannot establish source verification.
-    decisions = root + f"/study-intake/{submitted['id']}/answers"
+    # Even a scan-cleared linked answer remains pending until separately reviewed.
     accepted = ok(client.post(decisions + "/identity.given_name/decide",
-                              json={"decision": "accept"}), 201)
+                              json={"decision": "accept", "document_id": doc}), 201)
     assert accepted["fact_status"] == "pending"
-    # Retire this unlinked pending suggestion in favour of the source-linked fact.
-    ok(client.post(root + f"/facts/{accepted['created_fact_id']}/review",
-                   json={"status": "rejected"}))
+    assert accepted["source_document_id"] == doc
+    pending = next(f for f in ok(client.get(root + "/facts"))
+                   if f["id"] == accepted["created_fact_id"])
+    assert pending["document_id"] == doc and pending["review_status"] == "pending"
     for path in answers:
         if path != "identity.given_name":
             ok(client.post(decisions + f"/{path}/decide", json={"decision": "dismiss"}), 201)
@@ -123,8 +126,10 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
         verify(fact["id"])
         return fact["id"]
 
+    verify(accepted["created_fact_id"])
     for path, value in evidence.items():
-        add(path, value)
+        if path != "identity.given_name":
+            add(path, value)
 
     family_row = ok(client.post(f"/api/v1/orgs/{org}/clients/{client_id}/family",
                                 json=family), 201)
