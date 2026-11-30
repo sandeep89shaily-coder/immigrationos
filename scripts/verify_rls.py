@@ -242,6 +242,30 @@ with engine.connect() as conn:
         assert count(conn, 'evidence_review_snapshots') == 0, \
             "RLS FAILED: review history leaked across firms"
 
+        # New ledger: own owner can read and insert, unassigned same-firm
+        # consultants and outsiders cannot see rows even via raw SQL.
+        context(conn, principal_a, tenant_a)
+        package_id, checkpoint_id = uuid4(), uuid4()
+        conn.execute(text("""INSERT INTO case_application_packages (
+            id, org_id, case_id, application_type, filing_context,
+            include_representative_form, profile_version, created_by_sub, created_at)
+            VALUES (:id,:org,:case,'study_permit','outside_canada',false,'synthetic',:sub,:now)"""),
+            dict(id=package_id, org=tenant_a, case=case_a, sub=principal_a, now=now))
+        conn.execute(text("""INSERT INTO package_review_checkpoints (
+            id, org_id, case_id, package_id, snapshot_sha256, snapshot, created_by_sub, created_at)
+            VALUES (:id,:org,:case,:pkg,:sha,CAST('{}' AS json),:sub,:now)"""),
+            dict(id=checkpoint_id, org=tenant_a, case=case_a, pkg=package_id,
+                 sha="1"*64, sub=principal_a, now=now))
+        assert count(conn, "package_review_checkpoints") == 1
+        immutable = conn.execute(text("""SELECT
+            has_table_privilege(current_user,'package_review_checkpoints','UPDATE'),
+            has_table_privilege(current_user,'package_review_checkpoints','DELETE')""")).one()
+        assert immutable == (False, False)
+        context(conn, principal_b, tenant_b)
+        assert count(conn, "package_review_checkpoints") == 0
+        context(conn, principal_a, tenant_b)
+        assert count(conn, "package_review_checkpoints") == 0
+
     finally:
         transaction.rollback()
 engine.dispose()
