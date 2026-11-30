@@ -51,6 +51,10 @@ def validate_guided_value(path: str, state: dict) -> dict:
     if path in {
         "identity.has_other_names", "identity.has_national_id",
         "history.has_previous_relationships", "history.has_foreign_residences",
+        "background.unauthorized_stay_study_work", "background.refused_denied_removed",
+        "background.previous_canadian_application", "background.criminal_offence",
+        "background.military_security_service", "background.violent_organization_association",
+        "background.ill_treatment_or_desecration",
     }:
         # "unsure" is an unresolved instruction-level declaration, never a
         # verified Boolean condition that can dismiss dependent questions.
@@ -65,7 +69,7 @@ def validate_guided_value(path: str, state: dict) -> dict:
     elif path in MONEY_PATHS:
         try:
             money = Decimal(value)
-            plausible = (money.is_finite() and money >= 0
+            plausible = (money.is_finite() and 0 <= money <= Decimal("999999999")
                          and money.as_tuple().exponent >= -2)
         except (InvalidOperation, TypeError):
             plausible = False
