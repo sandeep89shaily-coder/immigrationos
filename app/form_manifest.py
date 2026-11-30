@@ -285,11 +285,34 @@ def guided_subset_manifest(source: ObservedForm) -> FormManifest:
                             source_section="Details of Intended Study in Canada / Question " +
                                 ("6" if source.code == "IMM1294" else "5")),
         ))
+    # Independent internal paths for the broader Q2b declaration: the legacy
+    # refusal-only question cannot establish that entry/removal events are absent.
+    background_fields = (
+        ("unauthorized", "Prior unauthorized Canadian stay, study or work", "background.unauthorized_stay_study_work", "2a", None),
+        ("unauthorized_details", "Details of prior status or authorization circumstances", "background.unauthorized_stay_study_work_details", "2d", "background.unauthorized_stay_study_work"),
+        ("refusal_entry_removal", "Prior refusal, denied entry or removal order", "background.refused_denied_removed", "2b", None),
+        ("refusal_entry_removal_details", "Details of refusal, denied entry or removal order", "background.refused_denied_removed_details", "2d", "background.refused_denied_removed"),
+        ("prior_application", "Prior application to enter or remain in Canada", "background.previous_canadian_application", "2c", None),
+        ("prior_application_details", "Details of previous Canadian applications", "background.previous_canadian_application_details", "2d", "background.previous_canadian_application"),
+        ("criminal", "Criminal offence, arrest, charge or conviction declaration", "background.criminal_offence", "3", None),
+        ("criminal_details", "Criminal declaration follow-up details", "background.criminal_offence_details", "3 (internal follow-up)", "background.criminal_offence"),
+        ("service", "Military, police or security service declaration", "background.military_security_service", "4", None),
+        ("service_details", "Service dates, countries and organizations", "background.military_security_service_details", "4", "background.military_security_service"),
+        ("association", "Association with violent or criminal organization declaration", "background.violent_organization_association", "5", None),
+        ("ill_treatment", "Witnessed or participated in ill treatment or desecration declaration", "background.ill_treatment_or_desecration", "6", None),
+    )
+    background = SectionDefinition(
+        "ircc_background", "Background declarations and professional follow-up",
+        tuple(FieldDefinition(key, label, path,
+            condition=Condition(parent, "equals", "yes") if parent else None,
+            source_url=source.ircc_source_url,
+            source_section="Background information / Question " + section)
+            for key, label, path, section, parent in background_fields))
     return FormManifest(
         code=source.code, form_revision=source.revision_label,
-        manifest_version="ircc-guidance-financing-subset-2026-11-30-v4",
+        manifest_version="ircc-guidance-background-subset-2026-11-30-v5",
         filing_context=source.filing_context,
-        sections=(*observed.sections, guided, extra, finance))
+        sections=(*observed.sections, guided, extra, finance, background))
 
 
 MANIFESTS: dict[str, FormManifest] = {
