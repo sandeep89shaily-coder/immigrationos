@@ -213,6 +213,7 @@ app.include_router(form_inspection_router)
 from app.form_workflow_profiles import router as form_workflow_router
 app.include_router(form_workflow_router)
 from app.application_package import router as application_package_router
+from app import package_review  # register package review routes before inclusion
 app.include_router(application_package_router)
 from app.document_requirements import router as document_requirements_router
 app.include_router(document_requirements_router)

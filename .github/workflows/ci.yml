@@ -29,6 +29,18 @@ jobs:
           node --check app/static/application_package.js
           node --check app/static/client.js
 
+  browser-package-checkpoint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.51.0
+      - run: python -m playwright install --with-deps chromium
+      - run: python scripts/browser_package_checkpoint_smoke.py
+
   postgres-isolation:
     runs-on: ubuntu-latest
     services:

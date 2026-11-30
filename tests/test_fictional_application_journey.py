@@ -9,13 +9,13 @@ from uuid import UUID
 from cryptography.fernet import Fernet
 import pytest
 
-from app import portal
+from app import portal, application_package
 from app.form_manifest import MANIFESTS
 from app.imm5476_case_preview import CANONICAL_FIELDS
 from app.imm5476_paid_cicc_poc import FICTIONAL_VALUES
 from app.malware_scan import ScanVerdict
 from app.settings import get_settings
-from tests.test_application_package import start
+from tests.test_application_package import start, link, review
 from tests.test_portal import case_with_email, invite, claim
 from tests.test_study_intake import _submit, SYNTHETIC_ANSWERS
 
@@ -173,6 +173,53 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     assert not rep_packet["submission_supported"]
     assert not ok(client.get(root + "/package"))["submission_supported"]
 
+    # The form packets alone cannot approve the recorded package.
+    gate_url = root + "/package/internal-review"
+    gate = ok(client.get(gate_url))["current"]
+    assert not gate["internal_checkpoint_ready"]
+    assert any(b.startswith("form_copy_review_required:") for b in gate["blockers"])
+    def checkpoint(sha):
+        return client.post(gate_url, json={"expected_sha256": sha,
+            "acknowledge_review_only": True, "independently_reviewed_current_sources": True})
+    assert checkpoint(gate["snapshot_sha256"]).status_code == 409
+
+    # Use actual encrypted uploads for all supporting documents and mock form
+    # copies. Only the external scanner is simulated; no actual IRCC PDF.
+    docs_to_review = {}
+    for key, dtype in (("passport", "passport"), ("financial_support", "proof_of_funds"),
+                       ("letter_of_acceptance", "letter_of_acceptance"), (code, "ircc_form"),
+                       ("IMM5476", "ircc_form")):
+        request = ok(client.post(root + "/portal/requests", json={
+            "title": "Fictional " + key, "document_type": dtype}), 201)
+        who.update(sub="journey-" + code.lower() + "-client",
+                   email="sample.person@example.test", email_verified=True)
+        data = ("%PDF-1.4\\nFictional " + key + "\\n%%EOF\\n").encode()
+        submission = ok(client.post(client_root + f"/requests/{request['id']}/upload",
+            files={"file": ("fictional-" + key + ".pdf", data, "application/pdf")}), 201)
+        who.update(staff)
+        ok(client.post(root + f"/portal/submissions/{submission['id']}/scan"))
+        docs_to_review[key] = submission["document_id"]
+    monkeypatch.setattr(application_package, "scan_bytes", lambda raw: ScanVerdict(
+        status="cleared", engine="fictional-test-scanner"))
+    for form in (code, "IMM5476"):
+        linked = ok(link(client, root + "/package", form, docs_to_review[form]), 201)
+        ok(review(client, root + "/package", linked["copy_id"]))
+    for key, decision in (("letter_of_acceptance", "required"), ("pal_tal", "not_applicable")):
+        ok(client.post(root + f"/requirements/{key}/applicability", json={
+            "decision": decision, "reason": "Fictional reviewer confirmed the synthetic scenario only.",
+            "confirmed_current_source": True, "expected_revision": 0}), 201)
+    for key in ("passport", "financial_support", "letter_of_acceptance"):
+        ok(client.post(root + f"/requirements/{key}/documents/review", json={
+            "document_id": docs_to_review[key], "decision": "accepted",
+            "reason": "Fictional reviewer inspected synthetic evidence only.",
+            "inspected_original_document": True}), 201)
+    gate = ok(client.get(gate_url))["current"]
+    assert gate["internal_checkpoint_ready"], gate["blockers"]
+    assert gate["submission_supported"] is False
+    saved = ok(checkpoint(gate["snapshot_sha256"]), 201)
+    assert saved["is_current"] and not saved["submission_supported"]
+    assert checkpoint(gate["snapshot_sha256"]).status_code == 409
+
     # A conflicting value must invalidate both snapshots, including history
     # currentness, while preserving the historical stored field values.
     add("identity.given_name", "Changed fictional name")
@@ -184,6 +231,14 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     assert not old_rep["is_current"]
     assert old_study["fields"] == study_packet["fields"]
     assert old_rep["fields"] == rep_packet["fields"]
+    after = ok(client.get(gate_url))
+    assert not after["current"]["internal_checkpoint_ready"]
+    assert not after["history"][0]["is_current"]
+    assert after["history"][0]["snapshot"] == saved["snapshot"]
+    assert checkpoint(gate["snapshot_sha256"]).status_code == 409
     who.update(sub="unassigned-outsider", email="outsider@example.test")
     assert client.get(prep + "/packets").status_code == 404
     assert client.get(rep_root + "/packets").status_code == 404
+
+    assert client.get(gate_url).status_code == 404
+    assert checkpoint(gate["snapshot_sha256"]).status_code == 404
