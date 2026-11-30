@@ -102,3 +102,20 @@ def test_requirement_access_restricted_to_assigned_cases(api):
         "confirmed_current_source": True, "expected_revision": 0}).status_code == 404
     who["sub"] = "outside"
     assert client.get(root).status_code == 404
+
+
+def test_stale_document_checksum_invalidates_requirement_review(api):
+    client, _, factory = api
+    org, case, root = setup(api, "requirements-hash-drift")
+    document_id = doc(api, org, case, "passport")
+    response = client.post(root + "/passport/documents/review", json={
+        "document_id": document_id, "decision": "accepted", "reason": REASON,
+        "inspected_original_document": True})
+    assert response.status_code == 201
+    with factory() as db:
+        row = db.get(CaseDocument, UUID(document_id))
+        row.sha256 = "b"*64
+        db.commit()
+    passport = next(r for r in client.get(root).json()["requirements"] if r["key"] == "passport")
+    assert passport["status"] != "staff_reviewed_document"
+    assert passport["reviewed_document_ids"] == []
