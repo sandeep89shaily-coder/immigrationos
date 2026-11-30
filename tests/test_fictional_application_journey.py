@@ -219,6 +219,25 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     saved = ok(checkpoint(gate["snapshot_sha256"]), 201)
     assert saved["is_current"] and not saved["submission_supported"]
     assert checkpoint(gate["snapshot_sha256"]).status_code == 409
+    assert gate["blob_integrity_checked"]
+    # An encrypted file can disappear or be replaced while the DB still
+    # contains exactly the original metadata. The historical receipt must
+    # then be stale, and the same snapshot cannot be recaptured.
+    from app.models import CaseDocument
+    with api[2]() as db:
+        storage_key = db.get(CaseDocument, UUID(doc)).storage_key
+    source_file = tmp_path / storage_key
+    original = source_file.read_bytes()
+    source_file.write_bytes(Fernet(cfg.document_encryption_key.encode()).encrypt(b"changed fictional bytes"))
+    changed = ok(client.get(gate_url))
+    assert "document_bytes_changed:" + doc in changed["current"]["blockers"]
+    assert not changed["history"][0]["is_current"]
+    assert checkpoint(gate["snapshot_sha256"]).status_code == 409
+    source_file.unlink()
+    missing = ok(client.get(gate_url))
+    assert "document_bytes_unavailable:" + doc in missing["current"]["blockers"]
+    source_file.write_bytes(original)
+    assert ok(client.get(gate_url))["history"][0]["is_current"]
 
     # A conflicting value must invalidate both snapshots, including history
     # currentness, while preserving the historical stored field values.
