@@ -58,12 +58,17 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
         "education.program_start_date": "2027-09-01",
         "education.program_end_date": "2029-06-01",
         "finance.tuition_cad": "15000.00",
+        "finance.room_board_cad": "12000.00",
+        "finance.other_costs_cad": "1000.00",
+        "finance.expenses_paid_by": "other" if context == "outside_canada" else "parents",
         "finance.available_funds_cad": "30000.00",
         "identity.has_other_names": "no",
         "identity.has_national_id": "no",
         "history.has_previous_relationships": "no",
         "history.has_foreign_residences": "no",
     }
+    if context == "outside_canada":
+        study["finance.expenses_payer_details"] = "Fictional scholarship sponsor"
     rep = {path: FICTIONAL_VALUES[key] for key, path in CANONICAL_FIELDS.items()}
     rep.update({"representation.operation": "appoint",
                 "representation.representative_type": "paid_cicc"})
@@ -158,10 +163,15 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     prep = root + "/form-preparation"
     study_preview = ok(client.get(prep + "/preview"))
     assert study_preview["verified_subset_complete"], study_preview["blockers"]
+    assert study_preview["manifest_field_count"] == 28
+    assert study_preview["manifest_verified_field_count"] == (22 if context == "outside_canada" else 21)
+    sponsor = next(f for f in study_preview["manifest_fields"] if f["canonical_path"] == "finance.expenses_payer_details")
+    assert sponsor["condition_state"] == ("active" if context == "outside_canada" else "inactive")
     study_packet = ok(client.post(prep + "/packets", json={
         "expected_sha256": study_preview["snapshot_sha256"],
         "acknowledge_internal_subset_only": True}), 201)
     assert not study_packet["submission_supported"]
+    assert study_packet["manifest_fields"] == study_preview["manifest_fields"]
 
     rep_root = root + "/ircc/IMM5476"
     rep_preview = ok(client.get(rep_root + "/preparation"))
