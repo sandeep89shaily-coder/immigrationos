@@ -61,7 +61,7 @@ jobs:
           python - <<'PY'
           import hashlib, os
           from pathlib import Path
-          from tests.test_live_clamav import MARKER
+          MARKER = b"ImmigrationOS harmless scanner integration fixture v1\n"
           folder = Path(os.environ["RUNNER_TEMP"])
           (folder / "ios-clamd-db" / "fixture.hdb").write_text(
               f"{hashlib.md5(MARKER).hexdigest()}:{len(MARKER)}:ImmigrationOS.Harmless.Fixture\n")
