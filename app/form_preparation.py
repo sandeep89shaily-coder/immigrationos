@@ -32,7 +32,7 @@ from app.schemas import Role
 router = APIRouter(prefix="/api/v1/orgs/{org_id}/cases/{case_id}/form-preparation",
                    tags=["form-preparation"])
 EDITORS = {Role.owner, Role.admin, Role.consultant}
-MAPPING_VERSION = "canonical-study-reviewed-manifest-v2"
+MAPPING_VERSION = "canonical-study-reviewed-manifest-v3"
 MAX_SNAPSHOTS = 30
 
 
@@ -147,6 +147,7 @@ def _render_snapshot(db, org_id, case_id):
             "form_code": source.code, "source_revision": source.revision_label,
             "source_observed_on": source.last_checked.isoformat(),
             "mapping_version": MAPPING_VERSION, "fields": fields,
+            "manifest_fields": coverage["fields"],
             "manifest_version": coverage["manifest_version"],
             "manifest_sha256": coverage["manifest_sha256"],
             "manifest_coverage_sha256": coverage["snapshot_sha256"],
@@ -166,7 +167,7 @@ def _render_snapshot(db, org_id, case_id):
             "official_pdf_autofill_supported": False,
             "official_ircc_validation_verified": False,
             "submission_supported": False,
-            "warning": "The current partial 24-field internal manifest and legacy preview are checked together. This is not a complete official IRCC form; no validated PDF, barcode or submission."}
+            "warning": "The current partial 28-field internal manifest and legacy preview are checked together. This is not a complete official IRCC form; no validated PDF, barcode or submission."}
 
 
 def _view(packet):
@@ -175,6 +176,7 @@ def _view(packet):
             "mapping_version": packet.mapping_version,
             "snapshot_sha256": packet.snapshot_sha256,
             "fields": packet.field_snapshot["fields"],
+            "manifest_fields": packet.field_snapshot.get("manifest_fields", []),
             "manifest_version": packet.field_snapshot.get("manifest_version"),
             "manifest_sha256": packet.field_snapshot.get("manifest_sha256"),
             "manifest_coverage_sha256": packet.field_snapshot.get("manifest_coverage_sha256"),
@@ -233,7 +235,7 @@ def capture_packet(org_id: UUID, case_id: UUID, payload: CapturePacket,
         mapping_version=snapshot["mapping_version"],
         snapshot_sha256=snapshot["snapshot_sha256"],
         field_snapshot={key: snapshot[key] for key in (
-            "fields", "manifest_version", "manifest_sha256",
+            "fields", "manifest_fields", "manifest_version", "manifest_sha256",
             "manifest_coverage_sha256", "manifest_evidence_sha256",
             "manifest_evidence_field_count", "manifest_field_count",
             "manifest_verified_field_count", "repeat_collection_reviews")},

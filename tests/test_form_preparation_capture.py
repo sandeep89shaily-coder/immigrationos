@@ -26,6 +26,9 @@ def test_preparation_snapshot_captures_verified_subset_only(api, monkeypatch):
             "education.program_start_date": "2027-09-01",
             "education.program_end_date": "2029-06-01",
             "finance.tuition_cad": "15000.00",
+            "finance.room_board_cad": "12000.00",
+            "finance.other_costs_cad": "1000.00",
+            "finance.expenses_paid_by": "parents",
             "finance.available_funds_cad": "30000.00",
             "education.dli_number": "O123456789012",
             "identity.has_other_names": "no",
@@ -34,6 +37,7 @@ def test_preparation_snapshot_captures_verified_subset_only(api, monkeypatch):
             "history.has_foreign_residences": "no",
         }
         dependent = {
+            "finance.expenses_payer_details",
             "identity.other_family_name", "identity.other_given_name",
             "identity.national_id_number", "identity.national_id_country",
             "identity.national_id_issue_date", "identity.national_id_expiry_date",
@@ -41,7 +45,7 @@ def test_preparation_snapshot_captures_verified_subset_only(api, monkeypatch):
         all_paths = {field.canonical_path
                      for section in MANIFESTS["IMM1294"].sections
                      for field in section.fields}
-        assert len(all_paths) == 24
+        assert len(all_paths) == 28
         for field_path in sorted(all_paths - dependent):
             db.add(CaseFact(org_id=UUID(org), case_id=UUID(case),
                             document_id=doc_id, field_path=field_path,
@@ -56,22 +60,23 @@ def test_preparation_snapshot_captures_verified_subset_only(api, monkeypatch):
     assert snapshot.status_code == 200, snapshot.text
     data = snapshot.json()
     assert data["verified_subset_complete"] is True
-    assert data["manifest_field_count"] == 24
-    assert data["manifest_verified_field_count"] == 18
+    assert data["manifest_field_count"] == 28
+    assert data["manifest_verified_field_count"] == 21
     assert len(data["manifest_sha256"]) == 64
     assert len(data["manifest_coverage_sha256"]) == 64
     assert len(data["manifest_evidence_sha256"]) == 64
-    assert data["manifest_evidence_field_count"] == 18
+    assert data["manifest_evidence_field_count"] == 21
     assert data["official_pdf_autofill_supported"] is False
     created = client.post(root + "/packets", json={
         "expected_sha256": data["snapshot_sha256"],
         "acknowledge_internal_subset_only": True})
     assert created.status_code == 201, created.text
     assert created.json()["fields"] == data["fields"]
+    assert created.json()["manifest_fields"] == data["manifest_fields"]
     assert created.json()["manifest_sha256"] == data["manifest_sha256"]
-    assert created.json()["manifest_verified_field_count"] == 18
+    assert created.json()["manifest_verified_field_count"] == 21
     assert created.json()["manifest_evidence_sha256"] == data["manifest_evidence_sha256"]
-    assert created.json()["manifest_evidence_field_count"] == 18
+    assert created.json()["manifest_evidence_field_count"] == 21
     assert created.json()["submission_supported"] is False
     listed = client.get(root + "/packets").json()
     assert listed[0]["matches_current_snapshot"] is True
@@ -128,7 +133,7 @@ def test_legacy_six_field_packet_cannot_bypass_current_manifest_gate(api, monkey
     assert preview.status_code==200, preview.text
     data=preview.json()
     assert all(x["status"]=="verified_subset_field" for x in data["fields"])
-    assert data["manifest_field_count"]==24
+    assert data["manifest_field_count"]==28
     assert data["manifest_verified_field_count"]==6
     assert "current_internal_manifest_unresolved" in data["blockers"]
     assert data["manifest_evidence_sha256"] is None
@@ -154,8 +159,8 @@ def test_reviewed_coverage_cannot_bypass_manifest_evidence_resolver(api, monkeyp
         "manifest_version": MANIFESTS["IMM1294"].manifest_version,
         "manifest_sha256": MANIFESTS["IMM1294"].digest,
         "snapshot_sha256": "f" * 64,
-        "internal_preview_field_count": 24,
-        "verified_preview_field_count": 24,
+        "internal_preview_field_count": 28,
+        "verified_preview_field_count": 28,
         "fields": [],
     })
     def deny(**kwargs):

@@ -31,7 +31,7 @@ from app.workspace_schemas import FactCreate
 
 
 SOURCE = "https://www.canada.ca/en/immigration-refugees-citizenship/services/application/application-forms-guides/imm1294.html"
-TEMPLATE_VERSION = "study-permit-supplemental-disclosures-2026-11-08-v4"
+TEMPLATE_VERSION = "study-permit-financing-2026-11-30-v5"
 NOTICE_VERSION = "development-intake-notice-v1"
 NOTICE = (
     "ImmigrationOS is an experimental system for fictitious test cases only. "
@@ -97,6 +97,8 @@ QUESTIONS = (
     Question("education.program_start_date", "Expected program start date", "Study plans", "date"),
     Question("education.program_end_date", "Expected program end date", "Study plans", "date"),
     Question("finance.tuition_cad", "Expected tuition amount (CAD)", "Finances", "money"),
+    Question("finance.room_board_cad", "Expected room and board (CAD)", "Finances", "money"),
+    Question("finance.other_costs_cad", "Other study expenses (CAD)", "Finances", "money"),
     Question("finance.available_funds_cad", "Available funds for stay (CAD)", "Finances", "money"),
     Question("finance.expenses_paid_by", "Who is paying for expenses?", "Finances", "choice",
              choices=("myself", "parents", "other", "unsure")),

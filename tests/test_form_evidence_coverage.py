@@ -30,22 +30,22 @@ def add_fact(api, org, case, path, value):
     return doc
 
 
-def test_empty_case_preview_reports_fourteen_gaps_and_never_exports(api):
+def test_empty_case_preview_reports_financing_gaps_and_never_exports(api):
     client, _, _ = api
     org, case, _ = make_case(api, "generic-evidence-missing")
     result = client.get(endpoint(org, case))
     assert result.status_code == 200, result.text
     assert result.headers["cache-control"] == "no-store"
     data = result.json()
-    assert data["internal_preview_field_count"] == 24
+    assert data["internal_preview_field_count"] == 28
     assert data["verified_preview_field_count"] == 0
-    assert data["missing_preview_field_count"] == 18
-    assert data["guided_source_field_count"] == 18
+    assert data["missing_preview_field_count"] == 21
+    assert data["guided_source_field_count"] == 22
     assert data["entire_official_form_complete"] is False
     assert data["pdf_export_available"] is False
     assert data["submission_supported"] is False
     assert all(field["value"] is None for field in data["fields"])
-    assert sum(row["status"] == "unresolved_condition" for row in data["fields"]) == 6
+    assert sum(row["status"] == "unresolved_condition" for row in data["fields"]) == 7
 
 
 @pytest.mark.parametrize(("code", "context"), [
@@ -246,3 +246,33 @@ def test_reviewed_coverage_reports_date_conflict(api, monkeypatch):
     assert "inconsistent_verified_date_order" in data["blockers"]
     assert data["verified_internal_subset"] is False
     assert data["pdf_export_available"] is False
+
+
+@pytest.mark.parametrize("payer,expected", [
+    ("other", "active"), ("parents", "inactive"), ("myself", "inactive"),
+    ("unsure", "unresolved"), ("unknown", "unresolved"),
+])
+def test_sponsor_details_are_conditionally_visible_only_with_verified_payer(api, monkeypatch, payer, expected):
+    client, _, _ = api
+    org, case, _ = make_case(api, "payer-" + uuid4().hex[:12])
+    payer_doc = add_fact(api, org, case, "finance.expenses_paid_by", payer)
+    details_doc = add_fact(api, org, case, "finance.expenses_payer_details", "Fictional sponsor")
+    monkeypatch.setattr(coverage, "scan_status_by_document", lambda *args: {
+        payer_doc: "cleared", details_doc: "cleared"})
+    data = client.get(endpoint(org, case)).json()
+    row = next(f for f in data["fields"] if f["canonical_path"] == "finance.expenses_payer_details")
+    assert row["condition_state"] == expected
+    assert row["value"] == ("Fictional sponsor" if expected == "active" else None)
+    assert bool(row["document_ids"]) == (expected == "active")
+
+
+@pytest.mark.parametrize("path", ["finance.room_board_cad", "finance.other_costs_cad"])
+@pytest.mark.parametrize("value,valid", [("0", True), ("13500.25", True), ("-1", False), ("NaN", False), ("1.001", False)])
+def test_financing_amount_syntax_is_review_only(path, value, valid):
+    state = coverage.validate_guided_value(path, {
+        "status": "verified_source_value", "value": value,
+        "evidence_ids": ["fictional"], "document_ids": ["fictional"], "source_hashes": ["fictional"]})
+    assert (state["status"] == "verified_source_value") == valid
+    if not valid:
+        assert state["value"] is None
+        assert state["document_ids"] == []

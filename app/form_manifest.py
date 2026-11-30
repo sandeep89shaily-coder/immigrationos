@@ -266,11 +266,30 @@ def guided_subset_manifest(source: ObservedForm) -> FormManifest:
                              else "Personal details / Question 10")
                             if key == "prior_relationship_flag" else section),
         ) for key, label, path, section, parent in CONDITIONAL_GUIDED_FIELDS))
+    finance = SectionDefinition(
+        key="ircc_study_financing", title="Study costs and funding sources",
+        fields=(
+            FieldDefinition("room_board", "Room and board (CAD)", "finance.room_board_cad",
+                            source_url=source.ircc_source_url,
+                            source_section="Details of Intended Study in Canada / Question 4"),
+            FieldDefinition("other_costs", "Other study costs (CAD)", "finance.other_costs_cad",
+                            source_url=source.ircc_source_url,
+                            source_section="Details of Intended Study in Canada / Question 4"),
+            FieldDefinition("payer", "Person responsible for expenses", "finance.expenses_paid_by",
+                            source_url=source.ircc_source_url,
+                            source_section="Details of Intended Study in Canada / Question " +
+                                ("6" if source.code == "IMM1294" else "5")),
+            FieldDefinition("payer_details", "Other funding source details", "finance.expenses_payer_details",
+                            condition=Condition("finance.expenses_paid_by", "equals", "other"),
+                            source_url=source.ircc_source_url,
+                            source_section="Details of Intended Study in Canada / Question " +
+                                ("6" if source.code == "IMM1294" else "5")),
+        ))
     return FormManifest(
         code=source.code, form_revision=source.revision_label,
-        manifest_version="ircc-guidance-conditional-subset-2026-11-08-v3",
+        manifest_version="ircc-guidance-financing-subset-2026-11-30-v4",
         filing_context=source.filing_context,
-        sections=(*observed.sections, guided, extra))
+        sections=(*observed.sections, guided, extra, finance))
 
 
 MANIFESTS: dict[str, FormManifest] = {
