@@ -389,3 +389,41 @@ def test_official_background_declarations_and_inactive_details(api):
     assert result.status_code==201,result.text
     assert result.json()["fact_status"]=="pending"
     assert result.json()["created_fact_id"]
+
+
+def test_accept_answer_cleared_source_is_optional_and_case_scoped(api):
+    from tests.test_application_package import add_pdf
+    from app.portal_models import DocumentRequest, PortalSubmission
+    client, who, factory = api
+    org, case, staff = _open_client(api, "questionnaire-source")
+    submission = _submit(client, case)
+    assert submission.status_code == 201, submission.text
+    who["sub"] = staff
+    root = _staff_url(org, case) + f"/{submission.json()['id']}/answers/identity.given_name/decide"
+    doc = add_pdf(api, org, case)
+    assert client.post(root, json={"decision": "accept", "document_id": doc}).status_code == 409
+    assert client.post(root, json={"decision": "dismiss", "document_id": doc}).status_code == 422
+    assert client.post(root, json={"decision": "accept", "document_id":
+                                  "00000000-0000-4000-8000-000000000001"}).status_code == 404
+    with factory() as db:
+        assert db.query(StudyIntakeDecision).count() == 0
+        assert db.query(CaseFact).count() == 0
+        req = DocumentRequest(org_id=UUID(org), case_id=UUID(case),
+                              title="Fictional source", document_type="passport",
+                              status="received", created_by_sub=staff)
+        db.add(req)
+        db.flush()
+        db.add(PortalSubmission(org_id=UUID(org), case_id=UUID(case),
+                                request_id=req.id, document_id=UUID(doc),
+                                uploaded_by_sub="fictional-client", scan_status="cleared"))
+        db.commit()
+    accepted = client.post(root, json={"decision": "accept", "document_id": doc})
+    assert accepted.status_code == 201, accepted.text
+    assert accepted.json()["fact_status"] == "pending"
+    assert accepted.json()["source_document_id"] == doc
+    with factory() as db:
+        fact = db.get(CaseFact, UUID(accepted.json()["created_fact_id"]))
+        assert fact.document_id == UUID(doc)
+        assert fact.review_status == "pending"
+        assert fact.reviewed_by_sub is None
+    assert client.post(root, json={"decision": "accept", "document_id": doc}).status_code == 409
