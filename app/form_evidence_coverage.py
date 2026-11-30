@@ -139,6 +139,15 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
                               selected, scoped_documents, scan_status))
             if state["status"] == "verified_source_value":
                 verified_values[field.canonical_path] = state["value"]
+    # Legacy refusal-only evidence never substitutes for the broader Q2b
+    # declaration. An affirmative legacy fact cannot disappear behind "no".
+    legacy = [f for f in scoped_facts if f.field_path == "history.prior_refusal"
+              and f.review_status != "rejected"]
+    legacy_details = [f for f in scoped_facts if f.field_path == "history.prior_refusal_details"
+                      and f.review_status != "rejected" and (f.value or "").strip()]
+    declaration_conflict = (verified_values.get("background.refused_denied_removed") == "no"
+                            and (any((f.value or "").strip() == "yes" for f in legacy)
+                                 or bool(legacy_details)))
     expanded = expand_manifest(manifest, verified_values)
     fields = []
     for section in expanded:
@@ -168,6 +177,8 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
                      "invalid_evidence_value", "missing_case_document",
                      "source_scan_not_cleared"}
     blockers = []
+    if declaration_conflict:
+        blockers.append("legacy_refusal_declaration_conflict")
     chronology = chronology_conflicts(fields)
     if chronology:
         blockers.append("inconsistent_verified_date_order")
@@ -202,7 +213,7 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
         "verified_internal_subset": verified == len(applicable) and not unresolved_sections
             and all(f["status"] != "unresolved_condition" for f in fields) and not (
             case.status == "closed" or open_issue_count
-            or meta["source_recheck_required"] or chronology),
+            or meta["source_recheck_required"] or chronology or declaration_conflict),
         "chronology_conflicts": chronology,
         "blockers": sorted(set(blockers)),
         "entire_official_form_complete": False,
