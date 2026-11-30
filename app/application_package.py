@@ -282,11 +282,38 @@ def _copy(db, org_id, case_id, copy_id):
     return row
 
 
+def _check_copy_integrity(db, record, doc=None):
+    if doc is None:
+        doc = db.scalar(select(CaseDocument).where(
+            CaseDocument.org_id == record.org_id,
+            CaseDocument.case_id == record.case_id,
+            CaseDocument.id == record.document_id))
+    if (doc is None or doc.sha256 != record.linked_document_sha256
+            or doc.mime_type != "application/pdf"):
+        raise HTTPException(409, "Original form copy identity changed or is missing")
+    portal = db.scalar(select(PortalSubmission).where(
+        PortalSubmission.org_id == record.org_id,
+        PortalSubmission.case_id == record.case_id,
+        PortalSubmission.document_id == doc.id))
+    if portal and portal.scan_status != "cleared":
+        raise HTTPException(423, "Original document has not passed malware scanning")
+    try:
+        raw = load_blob(doc.storage_key)
+    except HTTPException as exc:
+        raise HTTPException(409, "Original form copy is unavailable") from exc
+    if (len(raw) != doc.size_bytes or not raw.startswith(b"%PDF-")
+            or sha256(raw).hexdigest() != record.linked_document_sha256):
+        raise HTTPException(409, "Document content checksum changed")
+    return raw
+
+
 @router.post("/copies/{copy_id}/scan")
 def rescan_copy(org_id: UUID, case_id: UUID, copy_id: UUID,
                 db: Session = Depends(get_db), access: OrgAccess = Depends(get_org_access)):
     allow(access, MANAGERS)
-    _case(db, org_id, case_id)
+    case = _case(db, org_id, case_id, lock=True)
+    if case.status == "closed":
+        raise HTTPException(409, "Closed cases are read-only")
     record = _copy(db, org_id, case_id, copy_id)
     if record.review_status != "pending" or record.scan_status != "quarantined":
         raise HTTPException(409, "Only pending quarantined copies can be rescanned")
@@ -295,9 +322,7 @@ def rescan_copy(org_id: UUID, case_id: UUID, copy_id: UUID,
         CaseDocument.id == record.document_id))
     if doc is None:
         raise HTTPException(409, "Original document is missing")
-    raw = load_blob(doc.storage_key)
-    if sha256(raw).hexdigest() != record.linked_document_sha256:
-        raise HTTPException(409, "Document content checksum changed")
+    raw = _check_copy_integrity(db, record, doc)
     try:
         verdict = scan_bytes(raw).status
     except ScannerUnavailable:
@@ -330,6 +355,9 @@ def review_copy(org_id: UUID, case_id: UUID, copy_id: UUID,
     if record.scan_status != "cleared":
         raise HTTPException(423, "Form copy must pass malware scanning")
     slot = _slot(pkg, record.form_code)
+    if record.source_revision != slot["source_revision"]:
+        raise HTTPException(409, "Form revision changed; attach a new copy")
+    _check_copy_integrity(db, record)
     if slot["source_recheck_required"]:
         raise HTTPException(409, "Official form source observation is stale; recheck and update the registry")
     if not payload.current_ircc_source_checked or not payload.reviewed_pdf_in_appropriate_software:
