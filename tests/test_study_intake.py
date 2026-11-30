@@ -442,3 +442,25 @@ def test_broader_refusal_declaration_requires_details_and_cannot_contradict_lega
     accepted = validate_answers({**values, "background.refused_denied_removed": "yes",
         "background.refused_denied_removed_details": "Fictional visa refusal and entry history"})
     assert accepted["background.refused_denied_removed"] == "yes"
+
+
+def test_prior_education_questionnaire_months_and_required_details():
+    from app.study_intake import validate_answers
+    from fastapi import HTTPException
+    import pytest
+    base = {**SYNTHETIC_ANSWERS, "education.has_postsecondary": "yes"}
+    with pytest.raises(HTTPException):
+        validate_answers(base)
+    complete = {**base, "education.highest_prior_start_month": "2019-09",
+                "education.highest_prior_end_month": "2023-06",
+                "education.highest_prior_field": "Fictional engineering",
+                "education.highest_prior_institution": "Fictional university",
+                "education.highest_prior_city": "Example city",
+                "education.highest_prior_country": "Fictionland",
+                "education.highest_prior_province": "Example province"}
+    assert validate_answers(complete)["education.highest_prior_start_month"] == "2019-09"
+    for changes in ({"education.highest_prior_start_month": "2019-13"},
+                    {"education.highest_prior_end_month": "2018-06"},
+                    {"education.has_postsecondary": "no"}):
+        with pytest.raises(HTTPException):
+            validate_answers({**complete, **changes})
