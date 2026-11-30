@@ -37,15 +37,15 @@ def test_empty_case_preview_reports_financing_gaps_and_never_exports(api):
     assert result.status_code == 200, result.text
     assert result.headers["cache-control"] == "no-store"
     data = result.json()
-    assert data["internal_preview_field_count"] == 40
+    assert data["internal_preview_field_count"] == 53
     assert data["verified_preview_field_count"] == 0
-    assert data["missing_preview_field_count"] == 28
-    assert data["guided_source_field_count"] == 34
+    assert data["missing_preview_field_count"] == 34
+    assert data["guided_source_field_count"] == 47
     assert data["entire_official_form_complete"] is False
     assert data["pdf_export_available"] is False
     assert data["submission_supported"] is False
     assert all(field["value"] is None for field in data["fields"])
-    assert sum(row["status"] == "unresolved_condition" for row in data["fields"]) == 12
+    assert sum(row["status"] == "unresolved_condition" for row in data["fields"]) == 19
 
 
 @pytest.mark.parametrize(("code", "context"), [
@@ -298,7 +298,7 @@ def test_refusal_scope_and_conflicting_hidden_background_details(api, monkeypatc
         db.commit()
     data = client.get(url).json()
     assert "legacy_refusal_declaration_conflict" in data["blockers"]
-    assert "background_negative_details_conflict" in data["blockers"]
+    assert "negative_declaration_details_conflict" in data["blockers"]
     fields = {f["canonical_path"]: f for f in data["fields"]}
     assert fields["background.refused_denied_removed_details"]["value"] is None
     assert fields["background.refused_denied_removed_details"]["document_ids"] == []
@@ -308,7 +308,7 @@ def test_refusal_scope_and_conflicting_hidden_background_details(api, monkeypatc
         db.commit()
     data = client.get(url).json()
     assert "legacy_refusal_declaration_conflict" not in data["blockers"]
-    assert "background_negative_details_conflict" not in data["blockers"]
+    assert "negative_declaration_details_conflict" not in data["blockers"]
     fields = {f["canonical_path"]: f for f in data["fields"]}
     assert fields["background.refused_denied_removed_details"]["value"] == "Fictional case explanation"
     assert not data["entire_official_form_complete"]
