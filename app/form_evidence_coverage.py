@@ -35,7 +35,8 @@ DATE_PATHS = frozenset({
     "education.program_start_date", "education.program_end_date",
     "identity.national_id_issue_date", "identity.national_id_expiry_date",
 })
-MONEY_PATHS = frozenset({"finance.tuition_cad", "finance.available_funds_cad"})
+MONEY_PATHS = frozenset({"finance.tuition_cad", "finance.available_funds_cad",
+                         "finance.room_board_cad", "finance.other_costs_cad"})
 
 
 def validate_guided_value(path: str, state: dict) -> dict:
@@ -54,6 +55,8 @@ def validate_guided_value(path: str, state: dict) -> dict:
         # "unsure" is an unresolved instruction-level declaration, never a
         # verified Boolean condition that can dismiss dependent questions.
         plausible = value in ("yes", "no")
+    elif path == "finance.expenses_paid_by":
+        plausible = value in ("myself", "parents", "other")
     elif path in DATE_PATHS:
         try:
             plausible = date.fromisoformat(value).isoformat() == value
