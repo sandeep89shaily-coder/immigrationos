@@ -54,7 +54,7 @@ def main():
         assert page.evaluate("calls.length") == 0
         page.once("dialog", lambda dialog: dialog.accept())
         button.click()
-        page.wait_for_function("calls.length===1")
+        page.wait_for_function("calls.length===1 && messages.some(x=>x.includes('checkpoint saved'))")
         assert page.evaluate("calls[0]") == {
             "path": "/api/v1/orgs/org-a/cases/case-a/package/internal-review",
             "body": {"expected_sha256": "a"*64, "acknowledge_review_only": True,
