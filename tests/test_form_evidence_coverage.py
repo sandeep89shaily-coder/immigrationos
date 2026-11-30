@@ -329,3 +329,32 @@ def test_background_declarations_require_unambiguous_reviewed_yes_no(path):
         assert (result["status"] == "verified_source_value") == (value in ("yes", "no"))
         if value not in ("yes", "no"):
             assert result["value"] is None and not result["evidence_ids"]
+
+
+@pytest.mark.parametrize("value,valid", [("2024-02",True),("2024-2",False),("2024-13",False),("2024-02-01",False),("0000-01",False)])
+def test_prior_education_month_requires_canonical_valid_month(value, valid):
+    result = coverage.validate_guided_value("education.highest_prior_start_month", {
+        "status": "verified_source_value", "value": value, "evidence_ids": ["fixture"],
+        "document_ids": ["fixture"], "source_hashes": ["fixture"]})
+    assert (result["status"] == "verified_source_value") == valid
+
+
+def test_prior_education_chronology_and_conditional_conflict(api, monkeypatch):
+    client, _, factory = api
+    org, case, _ = make_case(api, "education-month-order")
+    flag = add_fact(api, org, case, "education.has_postsecondary", "yes")
+    start = add_fact(api, org, case, "education.highest_prior_start_month", "2024-09")
+    end = add_fact(api, org, case, "education.highest_prior_end_month", "2023-06")
+    monkeypatch.setattr(coverage, "scan_status_by_document", lambda *args: {
+        flag: "cleared", start: "cleared", end: "cleared"})
+    url = endpoint(org, case)
+    result = client.get(url).json()
+    assert "prior_education_month_order" in result["chronology_conflicts"]
+    assert not result["verified_internal_subset"]
+    with factory() as db:
+        db.query(CaseFact).filter(CaseFact.document_id == flag).one().value = "no"
+        db.commit()
+    result = client.get(url).json()
+    assert "negative_declaration_details_conflict" in result["blockers"]
+    assert "2024-09" not in str(result)
+    assert not result["verified_internal_subset"]
