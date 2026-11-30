@@ -93,6 +93,8 @@ async function renderPackage(){
  const canReview=['owner','admin','consultant'].includes(S.orgs.find(o=>o.id===S.org)?.role);
  const collections=canReview? (await api(q()+'/cases/'+encodeURIComponent(S.caseId)+'/repeat-collection-review')).collections : (prep.repeat_collection_reviews||[]);
  S.activeCollectionReviews=collections;
+ const gate=canReview?await api(pkgRoot()+'/internal-review'):null;
+ S.activePackageCheckpoint=gate?.current||null;
  if(!collections.length)body+='<p class="meta">No active collection review recorded.</p>';
  for(const collection of collections){
    body+='<div class="item-row"><div style="flex:1;min-width:0"><strong>'+h(collection.kind)+'</strong>'+
@@ -112,6 +114,16 @@ async function renderPackage(){
      chip(current?'current':'review_required')+'</div>';
  }
  body+='<p class="meta">A current internal snapshot is not an official completed form. Outdated packets must not be reused.</p>';
+ if(gate){
+   const current=gate.current;
+   body+='<h3>Internal package review checkpoint</h3><p class="meta">A checkpoint binds the recorded reviewed subset, not a complete application or filing approval.</p>';
+   body+='<p>'+chip(current.internal_checkpoint_ready?'reviewed':'review_required')+'</p>';
+   if(current.blockers.length)body+='<p class="warning-text">'+current.blockers.map(x=>h(x.replaceAll('_',' '))).join(' · ')+'</p>';
+   if(current.internal_checkpoint_ready)body+=btn('Record internal package checkpoint','pkg:capture-checkpoint','primary smallbtn');
+   for(const saved of gate.history){
+     body+='<div class="item-row"><div style="flex:1"><strong>'+h(saved.id.slice(0,8))+'</strong> · '+h(d(saved.created_at))+'</div>'+chip(saved.is_current?'current':'review_required')+'</div>';
+   }
+ }
  body+='<h3>Supporting evidence worklist</h3>';
  body+='<div class="callout">These are the existing, non-exhaustive document requirements for this study-permit route. Conditional items still require an RCIC applicability decision.</div>';
  for(const req of requirements.requirements){
@@ -183,6 +195,7 @@ function pkgReview(copyId){
 async function pkgAction(action){
  if(action==='pkg:create')return pkgCreate();
  if(action==='pkg:capture-preparation')return pkgCapturePreparation();
+ if(action==='pkg:capture-checkpoint')return pkgCaptureCheckpoint();
  if(action.startsWith('pkg:collection-proof:'))return pkgCollectionProof(action.split(':')[2]);
  if(action==='pkg:capture-imm5476')return pkgCaptureImm5476();
  const [,cmd,id]=action.split(':');
@@ -286,4 +299,16 @@ function pkgCollectionProof(kind){
        field_path:review.review_fact_path,value:review.collection_sha256,
        document_id:values(form).document_id}});
    });
+}
+
+async function pkgCaptureCheckpoint(){
+ const current=S.activePackageCheckpoint, url=pkgRoot();
+ if(!current?.internal_checkpoint_ready)return toast('Resolve all package checkpoint blockers first');
+ if(!confirm('I independently reviewed the current official sources and recorded evidence. This checkpoint is internal only; it is not an official completed form, signature or filing authorization.'))return;
+ if(pkgRoot()!==url)return toast('Case changed; reopen the package.');
+ await api(url+'/internal-review',{method:'POST',body:{
+   expected_sha256:current.snapshot_sha256, acknowledge_review_only:true,
+   independently_reviewed_current_sources:true
+ }});
+ await render();toast('Internal package review checkpoint saved; submission remains disabled');
 }
