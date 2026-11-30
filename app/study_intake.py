@@ -25,7 +25,8 @@ from app.main import record_event
 from app.models import Case, CaseFact
 from app.portal import active_grant, db_verified_email
 from app.schemas import Role
-from app.workspace import insert_fact_with_conflicts
+from app.workspace import insert_fact_with_conflicts, existing_document
+from app.portal_models import PortalSubmission
 from app.workspace_schemas import FactCreate
 
 
@@ -176,6 +177,7 @@ class SubmitAnswers(BaseModel):
 
 class AnswerDecision(BaseModel):
     decision: str = Field(pattern=r"^(accept|dismiss)$")
+    document_id: UUID | None = None
 
 
 def validate_answers(answers: dict[str, str]) -> dict[str, str]:
@@ -404,11 +406,24 @@ def decide_answer(org_id: UUID, case_id: UUID, submission_id: UUID, field_path: 
     if prior is not None:
         raise HTTPException(409, "Answer already decided")
     fact_id = None
+    source_id = None
+    if payload.document_id is not None:
+        if payload.decision != "accept":
+            raise HTTPException(422, "Dismissed answers cannot link source documents")
+        doc = existing_document(db, org_id, case_id, payload.document_id)
+        scan = db.scalar(select(PortalSubmission).where(
+            PortalSubmission.org_id == org_id,
+            PortalSubmission.case_id == case_id,
+            PortalSubmission.document_id == doc.id,
+            PortalSubmission.scan_status == "cleared").with_for_update())
+        if scan is None:
+            raise HTTPException(409, "Source document requires an explicit cleared scan")
+        source_id = doc.id
     if payload.decision == "accept":
         # A client-provided answer is not independent documentary evidence:
         # it becomes a PENDING fact, not a verified fact usable for IRCC preflight.
         fact = insert_fact_with_conflicts(db, access, case_id, FactCreate(
-            field_path=field_path, value=row.answers[field_path],
+            field_path=field_path, value=row.answers[field_path], document_id=source_id,
             source_excerpt="Client questionnaire submission " + str(row.id) +
                            "; pending independent evidence verification"))
         fact_id = fact.id
@@ -428,4 +443,5 @@ def decide_answer(org_id: UUID, case_id: UUID, submission_id: UUID, field_path: 
         raise HTTPException(409, "Answer decision already exists") from None
     return {"decision": decision.decision, "field_path": decision.field_path,
             "created_fact_id": str(fact_id) if fact_id else None,
-            "fact_status": "pending" if fact_id else None}
+            "fact_status": "pending" if fact_id else None,
+            "source_document_id": str(source_id) if source_id else None}
