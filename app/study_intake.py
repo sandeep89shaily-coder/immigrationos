@@ -31,7 +31,7 @@ from app.workspace_schemas import FactCreate
 
 
 SOURCE = "https://www.canada.ca/en/immigration-refugees-citizenship/services/application/application-forms-guides/imm1294.html"
-TEMPLATE_VERSION = "study-permit-financing-2026-11-30-v5"
+TEMPLATE_VERSION = "study-permit-background-2026-11-30-v6"
 NOTICE_VERSION = "development-intake-notice-v1"
 NOTICE = (
     "ImmigrationOS is an experimental system for fictitious test cases only. "
@@ -105,7 +105,7 @@ QUESTIONS = (
     Question("finance.expenses_payer_details", "Explain who will pay your expenses", "Finances",
              required=True, condition_path="finance.expenses_paid_by", condition_value="other",
              source_section="Details of intended study / Expenses"),
-    Question("history.prior_refusal", "Any previous visa or permit refusal?", "Background", "choice",
+    Question("history.prior_refusal", "Previous visa or permit refusal only (preliminary; broader declaration below)?", "Background", "choice",
              choices=("yes", "no", "unsure")),
     Question("history.prior_refusal_details", "Describe the prior refusal(s)", "Background",
              required=True, condition_path="history.prior_refusal", condition_value="yes"),
@@ -119,6 +119,14 @@ QUESTIONS = (
              condition_path="background.unauthorized_stay_study_work",
              condition_value="yes",
              source_section="Background information / Question 2d"),
+    Question("background.refused_denied_removed",
+             "Have you ever been refused a visa or permit, denied entry or ordered to leave any country or territory?",
+             "Background", "choice", choices=("yes", "no", "unsure"),
+             source_section="Background information / Question 2b"),
+    Question("background.refused_denied_removed_details",
+             "Describe the refusal, denied entry or removal circumstances",
+             "Background", required=True, condition_path="background.refused_denied_removed",
+             condition_value="yes", source_section="Background information / Question 2d"),
     Question("background.previous_canadian_application",
              "Have you previously applied to enter or remain in Canada?",
              "Background", "choice", choices=("yes", "no", "unsure"),
