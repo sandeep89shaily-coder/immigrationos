@@ -15,6 +15,7 @@ from app.imm5476_case_preview import CANONICAL_FIELDS
 from app.imm5476_paid_cicc_poc import FICTIONAL_VALUES
 from app.malware_scan import ScanVerdict
 from app.settings import get_settings
+from app.study_intake import QUESTION_BY_PATH
 from tests.test_application_package import start, link, review
 from tests.test_portal import case_with_email, invite, claim
 from tests.test_study_intake import _submit, SYNTHETIC_ANSWERS
@@ -54,6 +55,12 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
         "identity.passport_issue_date": "2021-01-01",
         "identity.passport_expiry_date": "2031-01-01",
         "education.institution": "Fictional College",
+        "education.study_level": "Bachelor's degree",
+        "education.study_field": "Engineering",
+        "education.school_province": "Ontario",
+        "education.school_city": "Toronto",
+        "education.school_address": "100 Fictional Avenue",
+        "education.has_postsecondary": "no",
         "education.dli_number": "O123456789012",
         "education.program_start_date": "2027-09-01",
         "education.program_end_date": "2029-06-01",
@@ -77,6 +84,16 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     if context == "outside_canada":
         study["finance.expenses_payer_details"] = "Fictional scholarship sponsor"
     if context == "inside_canada":
+        study["education.has_postsecondary"] = "yes"
+        study.update({
+            "education.highest_prior_start_month": "2019-09",
+            "education.highest_prior_end_month": "2023-06",
+            "education.highest_prior_field": "Engineering",
+            "education.highest_prior_institution": "Fictional University",
+            "education.highest_prior_city": "Example City",
+            "education.highest_prior_country": "Fictionland",
+            "education.highest_prior_province": "Example Province",
+        })
         study["background.previous_canadian_application"] = "yes"
         study["background.previous_canadian_application_details"] = "Fictional study permit application in 2024"
     rep = {path: FICTIONAL_VALUES[key] for key, path in CANONICAL_FIELDS.items()}
@@ -97,7 +114,7 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     invitation = invite(client, org, case)
     ok(claim(client, who, invitation["invite_token"], sub="journey-" + code.lower() + "-client"))
     answers = {**SYNTHETIC_ANSWERS, **{k: study[k] for k in SYNTHETIC_ANSWERS if k in study}}
-    answers.update({key: value for key, value in study.items() if key.startswith(("finance.", "background."))})
+    answers.update({key: value for key, value in study.items() if key in QUESTION_BY_PATH})
     submitted = ok(_submit(client, case, fields=answers), 201)
     worksheet = ("FICTIONAL EVIDENCE ONLY\n" + "\n".join(
         f"{k}: {v}" for k, v in sorted(evidence.items())) +
@@ -174,8 +191,10 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     prep = root + "/form-preparation"
     study_preview = ok(client.get(prep + "/preview"))
     assert study_preview["verified_subset_complete"], study_preview["blockers"]
-    assert study_preview["manifest_field_count"] == 40
-    assert study_preview["manifest_verified_field_count"] == 29
+    assert study_preview["manifest_field_count"] == 53
+    assert study_preview["manifest_verified_field_count"] == (35 if context == "outside_canada" else 42)
+    prior_education = next(f for f in study_preview["manifest_fields"] if f["canonical_path"] == "education.highest_prior_start_month")
+    assert prior_education["condition_state"] == ("active" if context == "inside_canada" else "inactive")
     previous = next(f for f in study_preview["manifest_fields"] if f["canonical_path"] == "background.previous_canadian_application_details")
     assert previous["condition_state"] == ("active" if context == "inside_canada" else "inactive")
     sponsor = next(f for f in study_preview["manifest_fields"] if f["canonical_path"] == "finance.expenses_payer_details")
