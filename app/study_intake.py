@@ -238,6 +238,10 @@ def validate_answers(answers: dict[str, str]) -> dict[str, str]:
     if missing:
         raise HTTPException(422, "Complete required active questionnaire fields before submitting")
 
+    if (normalized.get("history.prior_refusal") == "yes"
+            and normalized.get("background.refused_denied_removed") == "no"):
+        raise HTTPException(422, "Review contradictory refusal and entry declarations")
+
     pairs = (("identity.passport_issue_date", "identity.passport_expiry_date"),
              ("identity.national_id_issue_date", "identity.national_id_expiry_date"),
              ("education.program_start_date", "education.program_end_date"))
