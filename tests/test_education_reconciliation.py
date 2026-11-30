@@ -78,3 +78,24 @@ def test_affirmative_with_no_record_is_blocked():
     assert "highest_prior_education_record_missing" in data["blockers"]
     assert not data["reviewed_internal_selection"]
     assert data["choices"] == []
+
+
+def test_foreign_record_selection_cannot_substitute_for_current_case_record():
+    case, row, facts, scans, fields, add, report = fixture()
+    initial = report()
+    add(SELECTION_PATH, selection_value(str(uuid4()), initial["collection_sha256"]))
+    assert "highest_prior_education_selection_stale_or_invalid" in report()["blockers"]
+    assert report()["selected_record_id"] is None
+    assert not report()["reviewed_internal_selection"]
+
+
+def test_selection_proof_is_not_reused_after_source_disposition_changes():
+    case, row, facts, scans, fields, add, report = fixture()
+    initial = report()
+    add(SELECTION_PATH, initial["choices"][0]["value"])
+    assert report()["reviewed_internal_selection"]
+    facts[-1].review_status = "pending"
+    assert "highest_prior_education_selection_unverified" in report()["blockers"]
+    facts[-1].review_status = "verified"
+    facts[-1].reviewed_by_sub = None
+    assert not report()["reviewed_internal_selection"]
