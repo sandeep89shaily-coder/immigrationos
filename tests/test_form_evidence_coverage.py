@@ -30,22 +30,22 @@ def add_fact(api, org, case, path, value):
     return doc
 
 
-def test_empty_case_preview_reports_fourteen_gaps_and_never_exports(api):
+def test_empty_case_preview_reports_financing_gaps_and_never_exports(api):
     client, _, _ = api
     org, case, _ = make_case(api, "generic-evidence-missing")
     result = client.get(endpoint(org, case))
     assert result.status_code == 200, result.text
     assert result.headers["cache-control"] == "no-store"
     data = result.json()
-    assert data["internal_preview_field_count"] == 24
+    assert data["internal_preview_field_count"] == 28
     assert data["verified_preview_field_count"] == 0
-    assert data["missing_preview_field_count"] == 18
-    assert data["guided_source_field_count"] == 18
+    assert data["missing_preview_field_count"] == 21
+    assert data["guided_source_field_count"] == 22
     assert data["entire_official_form_complete"] is False
     assert data["pdf_export_available"] is False
     assert data["submission_supported"] is False
     assert all(field["value"] is None for field in data["fields"])
-    assert sum(row["status"] == "unresolved_condition" for row in data["fields"]) == 6
+    assert sum(row["status"] == "unresolved_condition" for row in data["fields"]) == 7
 
 
 @pytest.mark.parametrize(("code", "context"), [
