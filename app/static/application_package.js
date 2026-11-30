@@ -81,10 +81,11 @@ async function renderPackage(){
  }
  body+='<h3>Verified form preparation · Internal fields only</h3>';
  body+='<div class="callout">'+h(prep.form_code)+' · '+h(prep.source_revision)+' · Source-linked internal preview. This is NOT a filled government PDF.</div>';
- for(const item of prep.fields){
+ body+='<p class="meta">'+h(prep.manifest_verified_field_count)+' / '+h(prep.manifest_field_count)+' internal mapped fields verified (inactive branches excluded from readiness).</p>';
+ for(const item of prep.manifest_fields||prep.fields){
    body+='<div class="item-row"><div style="flex:1"><strong>'+h(item.label)+'</strong> · '+h(item.canonical_path)+
      '<div class="meta">'+h(item.status.replaceAll('_',' '))+
-     (item.value?' · '+h(item.value):'')+'</div></div>'+chip(item.status)+'</div>';
+     (item.value?' · '+h(item.value):'')+'</div>'+(item.source_section?'<div class="meta">'+h(item.source_section)+'</div>':'')+'</div>'+chip(item.status)+'</div>';
  }
  if(prep.blockers.length)body+='<p class="warning-text">Blocked: '+prep.blockers.map(x=>h(x.replaceAll('_',' '))).join(', ')+'</p>';
  body+=btn('Capture verified internal preparation packet','pkg:capture-preparation','smallbtn'+(prep.verified_subset_complete?'':' muted'));
