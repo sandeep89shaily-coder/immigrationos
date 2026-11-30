@@ -32,7 +32,7 @@ from app.schemas import Role
 router = APIRouter(prefix="/api/v1/orgs/{org_id}/cases/{case_id}/form-preparation",
                    tags=["form-preparation"])
 EDITORS = {Role.owner, Role.admin, Role.consultant}
-MAPPING_VERSION = "canonical-study-reviewed-manifest-v3"
+MAPPING_VERSION = "canonical-study-reviewed-manifest-v4"
 MAX_SNAPSHOTS = 30
 
 
@@ -167,7 +167,7 @@ def _render_snapshot(db, org_id, case_id):
             "official_pdf_autofill_supported": False,
             "official_ircc_validation_verified": False,
             "submission_supported": False,
-            "warning": "The current partial 28-field internal manifest and legacy preview are checked together. This is not a complete official IRCC form; no validated PDF, barcode or submission."}
+            "warning": "The current partial 40-field internal manifest and legacy preview are checked together. This is not a complete official IRCC form; no validated PDF, barcode or submission."}
 
 
 def _view(packet):
