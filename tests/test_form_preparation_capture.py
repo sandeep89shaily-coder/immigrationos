@@ -118,7 +118,7 @@ def test_preparation_snapshot_captures_verified_subset_only(api, monkeypatch):
     assert "current_internal_manifest_unresolved" in conflict["blockers"]
     assert client.post(root + "/packets", json={
         "expected_sha256": conflict["snapshot_sha256"],
-        "acknowledge_internal_subset_only": True}).status_code == 539
+        "acknowledge_internal_subset_only": True}).status_code == 409
     with factory() as db:
         fact = db.query(CaseFact).filter(CaseFact.org_id == UUID(org),
                                        CaseFact.case_id == UUID(case)).first()
@@ -128,7 +128,7 @@ def test_preparation_snapshot_captures_verified_subset_only(api, monkeypatch):
     assert new["snapshot_sha256"] != data["snapshot_sha256"]
     assert client.post(root + "/packets", json={
         "expected_sha256": data["snapshot_sha256"],
-        "acknowledge_internal_subset_only": True}).status_code == 539
+        "acknowledge_internal_subset_only": True}).status_code == 409
     persisted = client.get(root + "/packets").json()
     assert len(persisted) == 1
     assert persisted[0]["snapshot_sha256"] == data["snapshot_sha256"]
@@ -169,7 +169,7 @@ def test_legacy_six_field_packet_cannot_bypass_current_manifest_gate(api, monkey
     attempt=client.post(root+"/packets",json={
         "expected_sha256":data["snapshot_sha256"],
         "acknowledge_internal_subset_only":True})
-    assert attempt.status_code==539, attempt.text
+    assert attempt.status_code==409, attempt.text
     assert client.get(root+"/packets").json()==[]
 
 
@@ -202,4 +202,4 @@ def test_reviewed_coverage_cannot_bypass_manifest_evidence_resolver(api, monkeyp
     assert client.post(root + "/packets", json={
         "expected_sha256": data["snapshot_sha256"],
         "acknowledge_internal_subset_only": True,
-    }).status_code == 539
+    }).status_code == 409
