@@ -31,7 +31,7 @@ MAX_HISTORY = 30
 DISALLOWED_CAPTURE_FIELD_STATES = {
     "conflicting_evidence", "unreviewed_evidence",
     "invalid_evidence_value", "missing_case_document",
-    "source_scan_not_cleared",
+    "source_scan_not_cleared", "scenario_mismatch",
 }
 
 
@@ -77,6 +77,10 @@ def packet_to_dict(packet: IMM5476ReviewPacket, live_hash: str | None) -> dict:
         "snapshot_sha256": packet.snapshot_sha256,
         "is_current": packet.snapshot_sha256 == live_hash,
         "fields": packet.field_snapshot["fields"],
+        # Legacy checkpoints lack choice provenance; never infer it.
+        "scenario_choice_evidence": packet.field_snapshot.get("scenario_choice_evidence", []),
+        "verified_scenario_choices": packet.field_snapshot.get("verified_scenario_choices", False),
+        "internal_data_bridge_ready": packet.field_snapshot.get("internal_data_bridge_ready", False),
         "blockers_at_capture": packet.blocker_snapshot,
         "verified_observed_subset": packet.verified_observed_subset,
         "created_at": packet.created_at.isoformat(),
@@ -125,7 +129,7 @@ def capture_review_packet(
     if not report["verified_text_fields"]:
         raise HTTPException(409, "At least one evidence-backed field is required")
     invalid = sorted(
-        {f["status"] for f in report["fields"]}
+        {f["status"] for f in report["fields"] + report["scenario_choice_evidence"]}
         & DISALLOWED_CAPTURE_FIELD_STATES)
     if invalid:
         raise HTTPException(
@@ -151,6 +155,9 @@ def capture_review_packet(
             "observed_text_fields": report["observed_text_fields"],
             "verified_text_fields": report["verified_text_fields"],
             "observed_radio_choices": report["observed_radio_choices"],
+            "scenario_choice_evidence": report["scenario_choice_evidence"],
+            "verified_scenario_choices": report["verified_scenario_choices"],
+            "internal_data_bridge_ready": report["internal_data_bridge_ready"],
             "official_template_sha256": report["official_template_sha256"],
         },
         blocker_snapshot=report["blockers"],
@@ -164,7 +171,8 @@ def capture_review_packet(
         {"packet_id": str(packet.id),
          "mapping_version": MAPPING_VERSION,
          "snapshot_sha256": report["snapshot_sha256"],
-         "verified_text_fields": report["verified_text_fields"]})
+         "verified_text_fields": report["verified_text_fields"],
+         "verified_scenario_choices": report["verified_scenario_choices"]})
     db.commit()
     # Never refresh after commit: PostgreSQL RLS context is transaction-local.
     # expire_on_commit=False retains the flush-populated values for response.

@@ -56,13 +56,21 @@ async function renderPackage(){
        chip(item.status)+'</div>';
    }
    body+='</details>';
+   const scenarioChoices=repPreview.scenario_choice_evidence||[];
+   body+='<h4>Representative selection evidence</h4><p class="meta">Workflow defaults are not verified client instructions. Record and verify the applicable selections in case evidence.</p>';
+   for(const item of scenarioChoices){
+     body+='<div class="item-row"><div style="flex:1;min-width:0"><strong>'+h(item.key.replaceAll('_',' '))+'</strong>'+
+       '<div class="meta">'+h(item.canonical_path)+(item.value?' · '+h(item.value):'')+'</div></div>'+chip(item.status)+'</div>';
+   }
+   body+='<p class="meta">'+(repPreview.internal_data_bridge_ready?'Observed experimental evidence subset resolved. No export enabled.':'Experimental evidence subset not resolved; no export enabled.')+'</p>';
    const reviewBlocked=repPreview.blockers.some(x=>[
      'case_closed','open_evidence_issues','source_review_stale'].includes(x))||
-     repPreview.fields.some(x=>!['missing_evidence','verified_source_value'].includes(x.status));
+     [...repPreview.fields,...scenarioChoices].some(x=>!['missing_evidence','verified_source_value'].includes(x.status));
    const latestPacket=repPackets[0];
    body+='<p class="meta">Internal review checkpoints: '+repPackets.length+
      (latestPacket?' · Latest '+d(latestPacket.created_at)+
-       (latestPacket.is_current?' (current)':' (stale — case data changed)'):'')+
+       (latestPacket.is_current?' (current)':' (stale — case data changed)')+
+       ' · Selection evidence '+(latestPacket.verified_scenario_choices?'verified':'not verified'):'')+
      '</p>';
    body+=btn('Record IMM 5476 evidence checkpoint','pkg:capture-imm5476',
      'smallbtn'+(repPreview.verified_text_fields>0&&!reviewBlocked?'':' muted'));
@@ -242,7 +250,7 @@ async function pkgCapturePreparation(){
 async function pkgCaptureImm5476(){
  const data=S.activeImm5476Preview;
  if(!data)return toast('Refresh the IMM 5476 preparation first');
- const invalid=data.fields.some(x=>!['missing_evidence','verified_source_value'].includes(x.status));
+ const invalid=[...data.fields,...(data.scenario_choice_evidence||[])].some(x=>!['missing_evidence','verified_source_value'].includes(x.status));
  const blocked=data.blockers.some(x=>['case_closed','open_evidence_issues','source_review_stale'].includes(x));
  if(!data.verified_text_fields||invalid||blocked)return toast('Resolve field and case blockers before recording a checkpoint.');
  if(!confirm('Store a historical IMM 5476 INTERNAL evidence checkpoint? This is not a completed government form and does not allow filing or signature.'))return;

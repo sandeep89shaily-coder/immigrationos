@@ -9,6 +9,7 @@ from uuid import UUID, uuid5, NAMESPACE_URL
 import xml.etree.ElementTree as ET
 
 from app import imm5476_paid_cicc_poc as poc
+from app import imm5476_operation_poc as operations
 from app.imm5476_case_preview import CANONICAL_FIELDS, REVIEWED_ON, build_preview
 from app.official_template_observation import download_published_blank, OfficialTemplateObservationError
 
@@ -44,7 +45,17 @@ def run(local_blank=None):
     assert all(not (entry.text or "").strip() for entry in dataset.iter()
                if poc._local(entry.tag) in poc.PROTECTED_FIELDS)
     assert sha256(raw).hexdigest() == poc.SOURCE_SHA256
-    return {"status":"passed", "source_sha256":sha256(raw).hexdigest(),
+    operation_results = {}
+    for operation in operations.OPERATION_EXPORTS:
+        operation_xdp = operations.generate_fictional_operation_xdp(raw, operation)
+        text, radios = operations.operation_fixture(operation)
+        operation_results[operation] = {
+            "xdp_sha256": sha256(operation_xdp).hexdigest(),
+            "text_fields": len(text), "radio_choices": len(radios),
+        }
+    assert sha256(raw).hexdigest() == poc.SOURCE_SHA256
+    return {"status":"passed", "operation_results": operation_results,
+            "source_sha256":sha256(raw).hexdigest(),
             "xdp_sha256":sha256(xdp).hexdigest(), "text_fields":21, "radio_choices":2,
             "fixture_only":True, "historical_review_date":REVIEWED_ON}
 
