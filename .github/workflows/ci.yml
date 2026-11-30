@@ -41,6 +41,56 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - run: python scripts/browser_package_checkpoint_smoke.py
 
+  live-clamav:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -e '.[test]'
+      - name: Install isolated ClamAV daemon
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clamav-daemon
+          sudo systemctl stop clamav-daemon.service clamav-daemon.socket clamav-freshclam.service || true
+      - name: Start actual clamd with harmless local integration signature
+        run: |
+          mkdir -p "$RUNNER_TEMP/ios-clamd-db"
+          python - <<'PY'
+          import hashlib, os
+          from pathlib import Path
+          from tests.test_live_clamav import MARKER
+          folder = Path(os.environ["RUNNER_TEMP"])
+          (folder / "ios-clamd-db" / "fixture.hdb").write_text(
+              f"{hashlib.md5(MARKER).hexdigest()}:{len(MARKER)}:ImmigrationOS.Harmless.Fixture\n")
+          (folder / "ios-clamd.conf").write_text(
+              f"DatabaseDirectory {folder}/ios-clamd-db\n"
+              "TCPSocket 3310\nTCPAddr 127.0.0.1\nForeground yes\n"
+              "StreamMaxLength 8M\nLogTime yes\n")
+          PY
+          clamd --config-file="$RUNNER_TEMP/ios-clamd.conf" >"$RUNNER_TEMP/ios-clamd.log" 2>&1 &
+          python - <<'PY'
+          import socket, time
+          for _ in range(90):
+              try:
+                  with socket.create_connection(("127.0.0.1", 3310), timeout=1) as sock:
+                      sock.sendall(b"zPING\0")
+                      if sock.recv(32) == b"PONG\0":
+                          break
+              except OSError:
+                  pass
+              time.sleep(1)
+          else:
+              raise SystemExit("Isolated ClamAV daemon failed readiness")
+          PY
+      - name: Real scanner and quarantine API smoke
+        run: IMMIGRATIONOS_LIVE_CLAMD=1 pytest -q tests/test_live_clamav.py
+      - name: Print scanner diagnostics
+        if: always()
+        run: cat "$RUNNER_TEMP/ios-clamd.log" || true
+
   postgres-isolation:
     runs-on: ubuntu-latest
     services:
