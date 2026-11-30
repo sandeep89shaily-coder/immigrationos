@@ -87,6 +87,7 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     invitation = invite(client, org, case)
     ok(claim(client, who, invitation["invite_token"], sub="journey-" + code.lower() + "-client"))
     answers = {**SYNTHETIC_ANSWERS, **{k: study[k] for k in SYNTHETIC_ANSWERS if k in study}}
+    answers.update({key: value for key, value in study.items() if key.startswith("finance.")})
     submitted = ok(_submit(client, case, fields=answers), 201)
     worksheet = ("FICTIONAL EVIDENCE ONLY\n" + "\n".join(
         f"{k}: {v}" for k, v in sorted(evidence.items())) +
