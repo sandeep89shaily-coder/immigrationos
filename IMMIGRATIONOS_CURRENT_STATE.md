@@ -37,3 +37,11 @@ PR #64 was squash-merged as `cdecba4be0fe277e2713dd61ffa1a28ceeb819c0` after all
 
 ## 2026-11-28 collection review branch
 PR #65 merged at `4edd681607804fd643fdde982ad0f35ec0d1e212` after six successful checks. Branch `feature/case-reviewed-collection-evidence` adds case-scoped family/employment collection review, document-bound pending family facts, version/digest checks and a preparation gate for active collections. New CI and review pending; indexed official/internal repeated field mapping and a dedicated UI remain outstanding. No real-client or official PDF approval.
+
+
+## 2026-11-30 integration checkpoint (supersedes earlier branch-pending entries)
+PR #66 merged at `75c2511b75c4a2870797155a49ce0aa4fa6e301e`: case-scoped family and employment review, source-linked correction, immutable packet currentness and fixed-fictional IMM5476 evidence bridge. PR #67 merged at `58539dfc385c5a9277a68e78975a0c8b1001a280`: representative choice evidence retained in checkpoints, isolated five-operation XDP fixture experiment. Its CI run 46459126041 reported 326 unit tests passed and PostgreSQL isolation passed. The government-source research probe recorded unavailable; a green overall run is not an authentic-template compatibility pass.
+
+PR #68 (`feature/fictional-application-journey`) adds combined fictional outside/inside-Canada API journeys, encrypted client uploads, a simulated external scanner verdict through the real scan route, independently reviewed source facts, family/employment review, study and representative packets and stale-packet denial. It adds optional scan-cleared source attachment at questionnaire acceptance; acceptance remains pending, not verification. First combined run 46463640000 exposed a rejected-history manifest resolution problem; run 46463927857 on head `34e0e43d89eb62d29eef0437c179bce53a51db27` passed 329 tests and PostgreSQL isolation. Follow-up head `3513f11c80ac52a8fc90411a69fe33bd52826355` excludes rejected historical facts from active manifest evidence only after validating their case/tenant scope and adds regression tests. Final branch CI pending at authoring; PR #68 not merged yet.
+
+No official PDF support, live scanner validation in the new journey, real client processing, commercial PDF licensing, browser end-to-end or production approval is claimed.
