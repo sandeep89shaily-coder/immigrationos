@@ -127,6 +127,11 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
         return fact["id"]
 
     verify(accepted["created_fact_id"])
+    # A rejected historical suggestion is retained for audit, not counted
+    # as competing evidence. This previously blocked the manifest resolver.
+    historical = ok(client.post(root + "/facts", json={
+        "field_path": "identity.given_name", "value": study["identity.given_name"]}), 201)
+    ok(client.post(root + f"/facts/{historical['id']}/review", json={"status": "rejected"}))
     for path, value in evidence.items():
         if path != "identity.given_name":
             add(path, value)
