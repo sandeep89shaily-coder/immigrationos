@@ -81,6 +81,15 @@ def build_package_review(db, org_id, case_id, *, lock=False):
     rep_packet = None
     if pkg.include_representative_form:
         _, rep = representative_snapshot(db, org_id, case_id)
+        # An applicant's email is distinct from the correspondence destination.
+        # Never copy the representative's address into the study form silently.
+        correspondence = next((f["value"] for f in study.get("manifest_fields", [])
+            if f["canonical_path"] == "application.correspondence_email"
+            and f["status"] == "verified_source_value" and f["condition_state"] == "active"), None)
+        rep_email = next((f["value"] for f in rep["fields"]
+            if f["key"] == "representative_email" and f["status"] == "verified_source_value"), None)
+        if not correspondence or not rep_email or correspondence != rep_email:
+            blockers.append("representative_correspondence_email_unresolved")
         if not rep["internal_data_bridge_ready"]:
             blockers.append("representative_preparation_unresolved")
         rep_packet = _matching_packet(db, IMM5476ReviewPacket, pkg,
