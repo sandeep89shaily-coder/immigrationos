@@ -466,3 +466,23 @@ def test_restoration_dates_are_hidden_but_live_evidence_blocks_review(api, monke
     assert row["value"] is None and not row["document_ids"]
     assert not result["verified_internal_subset"]
     assert not result["submission_supported"]
+
+
+def test_former_partner_and_inside_entry_evidence_cannot_silently_leak(api, monkeypatch):
+    client, _, _ = api
+    org, case, _ = make_case(api, "entry-former-conditional")
+    values = {"history.has_previous_relationships":"no",
+              "history.previous_partner.family_name":"Fictional hidden name",
+              "immigration.entry.first_date":"2024-01-01",
+              "immigration.entry.recent_date":"2023-01-01"}
+    scans = {add_fact(api, org, case, path, value):"cleared" for path,value in values.items()}
+    monkeypatch.setattr(coverage,"scan_status_by_document",lambda *args: scans)
+    outside = client.get(endpoint(org,case)).json()
+    assert "negative_declaration_details_conflict" in outside["blockers"]
+    assert "inside_only_entry_evidence" in outside["entry_relationship_conflicts"]
+    assert "Fictional hidden name" not in str(outside)
+    assert not any(f["canonical_path"].startswith("immigration.entry.") for f in outside["fields"])
+    inside = client.get(endpoint(org,case,"IMM5709","inside_canada")).json()
+    assert "entry_date_order" in inside["entry_relationship_conflicts"]
+    assert not inside["verified_internal_subset"]
+    assert not inside["submission_supported"]
