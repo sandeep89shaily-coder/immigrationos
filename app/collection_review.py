@@ -5,15 +5,19 @@ import json
 from sqlalchemy import select
 
 from app.applicant_history_models import ApplicantHistory
+from app.applicant_supplemental_history_models import ApplicantSupplementalHistory
 from app.applicant_models import FamilyMember
 from app.form_mapping import FormMappingBlocked, resolve_verified_form_fields
 from app.models import CaseDocument, CaseFact
 from app.repeatable_intake_models import ClientRepeatableDecision, ClientRepeatableProposal
 
-KINDS = ("family", "employment", "education")
+KINDS = ("family", "employment", "education", "previous_relationship", "foreign_residence")
+SUPPLEMENTAL_KINDS = ("previous_relationship", "foreign_residence")
 HISTORY_REQUIRED = {
     "employment": ("start_date", "employer", "position", "country", "employment_status"),
     "education": ("start_date", "institution", "program", "country"),
+    "previous_relationship": ("relationship_type", "family_name", "given_name", "start_date", "end_date"),
+    "foreign_residence": ("country", "status", "start_date", "end_date"),
 }
 FAMILY_FIELDS = ("relationship", "given_name", "family_name", "date_of_birth", "citizenship")
 
@@ -21,6 +25,12 @@ FAMILY_FIELDS = ("relationship", "given_name", "family_name", "date_of_birth", "
 def _digest(data):
     return sha256(json.dumps(data, sort_keys=True, ensure_ascii=False,
                              separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def collection_prefix(kind):
+    if kind == "family":
+        return "family.r_"
+    return f"{'supplemental' if kind in SUPPLEMENTAL_KINDS else 'history'}.{kind}.r_"
 
 
 def collection_review(*, case, kind, records, facts, documents, scans,
@@ -54,8 +64,7 @@ def collection_review(*, case, kind, records, facts, documents, scans,
             if not all(isinstance(fields.get(k), str) and fields[k].strip()
                        for k in HISTORY_REQUIRED[kind]):
                 raise FormMappingBlocked("Required history fields missing")
-        prefix = (f"family.r_{row.id.hex}" if kind == "family"
-                  else f"history.{kind}.r_{row.id.hex}")
+        prefix = collection_prefix(kind) + row.id.hex
         for k, value in fields.items():
             if value is None:
                 continue
@@ -76,7 +85,7 @@ def collection_review(*, case, kind, records, facts, documents, scans,
     if case.status == "closed":
         blockers.append("case_closed")
     # A live source for an absent row/field cannot be silently ignored.
-    prefix = "family.r_" if kind == "family" else f"history.{kind}.r_"
+    prefix = collection_prefix(kind)
     if any(f.field_path.startswith(prefix) and f.field_path not in expected for f in facts):
         blockers.append("unmatched_collection_evidence")
         present = True
@@ -122,6 +131,10 @@ def case_collection_reviews(db, case, scans, *, facts=None, documents=None):
     education = db.scalars(select(ApplicantHistory).where(
         ApplicantHistory.org_id == org, ApplicantHistory.client_id == client,
         ApplicantHistory.kind == "education")).all()
+    supplemental = db.scalars(select(ApplicantSupplementalHistory).where(
+        ApplicantSupplementalHistory.org_id == org,
+        ApplicantSupplementalHistory.client_id == client,
+        ApplicantSupplementalHistory.kind.in_(SUPPLEMENTAL_KINDS))).all()
     proposals = db.scalars(select(ClientRepeatableProposal).where(
         ClientRepeatableProposal.org_id == org, ClientRepeatableProposal.case_id == cid,
         ClientRepeatableProposal.kind.in_(KINDS))).all()
@@ -129,7 +142,8 @@ def case_collection_reviews(db, case, scans, *, facts=None, documents=None):
         ClientRepeatableDecision.org_id == org, ClientRepeatableDecision.case_id == cid)).all()
     decided = {d.proposal_id for d in decisions}
     results = []
-    for kind, records in (("family", family), ("employment", employment), ("education", education)):
+    for kind, records in (("family", family), ("employment", employment), ("education", education),
+                          *((k, [r for r in supplemental if r.kind == k]) for k in SUPPLEMENTAL_KINDS)):
         try:
             result = collection_review(
                 case=case, kind=kind, records=records, facts=facts,
