@@ -358,3 +358,36 @@ def test_prior_education_chronology_and_conditional_conflict(api, monkeypatch):
     assert "negative_declaration_details_conflict" in result["blockers"]
     assert "2024-09" not in str(result)
     assert not result["verified_internal_subset"]
+
+
+@pytest.mark.parametrize("path,value,valid", [
+    ("application.correspondence_email", "fixture@example.test", True),
+    ("application.correspondence_email", "fixture@invalid", False),
+    ("application.correspondence_email", "bad address@example.test", False),
+    ("application.primary_phone_number", "+14165550100", True),
+    ("application.primary_phone_number", "123", False),
+    ("application.primary_phone_number", "abcd123456", False),
+    ("application.primary_phone_region", "unsure", False),
+    ("application.primary_phone_type", "cellular", True),
+    ("language.communication", "both", True),
+    ("language.communication", "unsure", False),
+    ("identity.us_pr_card_expiry_date", "2031-02-29", False),
+])
+def test_personal_contact_format_is_not_eligibility_validation(path,value,valid):
+    state = coverage.validate_guided_value(path, {
+        "status": "verified_source_value", "value": value,
+        "evidence_ids": ["fixture"], "document_ids": ["fixture"], "source_hashes": ["fixture"]})
+    assert (state["status"] == "verified_source_value") == valid
+
+
+def test_negative_contact_declaration_cannot_hide_active_email_evidence(api, monkeypatch):
+    client, _, factory = api
+    org, case, _ = make_case(api, "contact-negative-conflict")
+    flag = add_fact(api, org, case, "application.has_correspondence_email", "no")
+    email = add_fact(api, org, case, "application.correspondence_email", "fixture@example.test")
+    monkeypatch.setattr(coverage, "scan_status_by_document", lambda *args: {
+        flag:"cleared",email:"cleared"})
+    result = client.get(endpoint(org,case)).json()
+    assert "negative_declaration_details_conflict" in result["blockers"]
+    assert "fixture@example.test" not in str(result)
+    assert not result["verified_internal_subset"]
