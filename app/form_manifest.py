@@ -325,11 +325,27 @@ def guided_subset_manifest(source: ObservedForm) -> FormManifest:
         FieldDefinition("prior_country", "Prior institution country or territory", "education.highest_prior_country", condition=Condition("education.has_postsecondary", "equals", "yes"), source_url=source.ircc_source_url, source_section="Education"),
         FieldDefinition("prior_province", "Prior institution province/state (or reviewed not applicable)", "education.highest_prior_province", condition=Condition("education.has_postsecondary", "equals", "yes"), source_url=source.ircc_source_url, source_section="Education"),
     ))
+    personal = SectionDefinition("ircc_personal_contact", "Birthplace, US residence, language and correspondence", (
+        FieldDefinition("birth_city", "City or town of birth", "identity.birth_city", source_url=source.ircc_source_url, source_section="Personal details / Question 5"),
+        FieldDefinition("birth_country", "Country or territory of birth", "identity.birth_country", source_url=source.ircc_source_url, source_section="Personal details / Question 5"),
+        FieldDefinition("us_pr_flag", "US lawful permanent resident with valid green card", "identity.has_valid_us_pr_card", source_url=source.ircc_source_url, source_section="US PR Card / Question 1"),
+        FieldDefinition("us_pr_number", "US green card document number", "identity.us_pr_card_number", condition=Condition("identity.has_valid_us_pr_card", "equals", "yes"), source_url=source.ircc_source_url, source_section="US PR Card / Question 2"),
+        FieldDefinition("us_pr_expiry", "US green card expiration date", "identity.us_pr_card_expiry_date", condition=Condition("identity.has_valid_us_pr_card", "equals", "yes"), source_url=source.ircc_source_url, source_section="US PR Card / Question 3"),
+        FieldDefinition("native_language", "Native language", "language.native", source_url=source.ircc_source_url, source_section="Language / Native language"),
+        FieldDefinition("communication", "Preferred official language of communication", "language.communication", source_url=source.ircc_source_url, source_section="Language / Language of communication"),
+        FieldDefinition("test_flag", "Taken designated English or French language test", "language.has_designated_test", source_url=source.ircc_source_url, source_section="Language / Designated test"),
+        FieldDefinition("email_flag", "Use an email for application correspondence", "application.has_correspondence_email", source_url=source.ircc_source_url, source_section="Contact information / Question 6 (internal applicability)"),
+        FieldDefinition("email", "Email for application correspondence (representative if appointed)", "application.correspondence_email", condition=Condition("application.has_correspondence_email", "equals", "yes"), source_url=source.ircc_source_url, source_section="Contact information / Question 6"),
+        FieldDefinition("phone_flag", "Provide a primary telephone number", "application.has_primary_phone", source_url=source.ircc_source_url, source_section="Contact information / Question 3 (internal applicability)"),
+        FieldDefinition("phone_region", "Primary telephone region", "application.primary_phone_region", condition=Condition("application.has_primary_phone", "equals", "yes"), source_url=source.ircc_source_url, source_section="Contact information / Question 3"),
+        FieldDefinition("phone_type", "Primary telephone type", "application.primary_phone_type", condition=Condition("application.has_primary_phone", "equals", "yes"), source_url=source.ircc_source_url, source_section="Contact information / Question 3"),
+        FieldDefinition("phone_number", "Primary telephone including country code (digits, optional leading +)", "application.primary_phone_number", condition=Condition("application.has_primary_phone", "equals", "yes"), source_url=source.ircc_source_url, source_section="Contact information / Question 3"),
+    ))
     return FormManifest(
         code=source.code, form_revision=source.revision_label,
-        manifest_version="ircc-guidance-education-subset-2026-11-30-v6",
+        manifest_version="ircc-guidance-personal-contact-subset-2026-11-30-v7",
         filing_context=source.filing_context,
-        sections=(*observed.sections, guided, extra, finance, background, intended, prior))
+        sections=(*observed.sections, guided, extra, finance, background, intended, prior, personal))
 
 
 MANIFESTS: dict[str, FormManifest] = {
