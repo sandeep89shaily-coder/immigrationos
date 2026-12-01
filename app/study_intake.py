@@ -12,7 +12,7 @@ import json
 import re
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
@@ -378,8 +378,9 @@ def submission_view(row, decisions=None):
 
 
 @client_router.get("")
-def client_questions(case_id: UUID, db: Session = Depends(get_db),
+def client_questions(case_id: UUID, response: Response, db: Session = Depends(get_db),
                      principal: Principal = Depends(get_principal)):
+    response.headers["Cache-Control"] = "no-store"
     db_verified_email(db, principal)
     grant = active_grant(db, principal, case_id)
     study_case(db, grant.org_id, case_id)
@@ -397,9 +398,10 @@ def client_questions(case_id: UUID, db: Session = Depends(get_db),
 
 
 @client_router.post("/submissions", status_code=201)
-def submit_intake(case_id: UUID, payload: SubmitAnswers,
+def submit_intake(case_id: UUID, payload: SubmitAnswers, response: Response,
                   db: Session = Depends(get_db),
                   principal: Principal = Depends(get_principal)):
+    response.headers["Cache-Control"] = "no-store"
     db_verified_email(db, principal)
     grant = active_grant(db, principal, case_id)
     case = study_case(db, grant.org_id, case_id, lock=True)
@@ -431,9 +433,10 @@ def submit_intake(case_id: UUID, payload: SubmitAnswers,
 
 
 @staff_router.get("")
-def consultant_submissions(org_id: UUID, case_id: UUID,
+def consultant_submissions(org_id: UUID, case_id: UUID, response: Response,
                            db: Session = Depends(get_db),
                            access: OrgAccess = Depends(get_org_access)):
+    response.headers["Cache-Control"] = "no-store"
     allow(access, STAFF_READ)
     study_case(db, org_id, case_id)
     rows = db.scalars(select(StudyIntakeSubmission).where(
@@ -462,8 +465,9 @@ def consultant_submissions(org_id: UUID, case_id: UUID,
 
 @staff_router.post("/{submission_id}/answers/{field_path}/decide", status_code=201)
 def decide_answer(org_id: UUID, case_id: UUID, submission_id: UUID, field_path: str,
-                  payload: AnswerDecision, db: Session = Depends(get_db),
+                  payload: AnswerDecision, response: Response, db: Session = Depends(get_db),
                   access: OrgAccess = Depends(get_org_access)):
+    response.headers["Cache-Control"] = "no-store"
     allow(access, STAFF_REVIEW)
     case = study_case(db, org_id, case_id, lock=True)
     if case.status == "closed":
