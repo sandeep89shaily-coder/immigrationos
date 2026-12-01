@@ -188,6 +188,12 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     answers.update({key: value for key, value in study.items() if key in QUESTION_BY_PATH})
     answers["planning.filing_location"] = context
     submitted = ok(_submit(client, case, fields=answers), 201)
+    former_proposal = None
+    if context == "inside_canada":
+        from tests.test_repeatable_intake import _send
+        former = {k.removeprefix("history.previous_partner."): v for k,v in study.items()
+                  if k.startswith("history.previous_partner.")}
+        former_proposal = ok(_send(client, client_root + "/repeatables", "previous_relationship", former), 201)
     worksheet = ("FICTIONAL EVIDENCE ONLY\n" + "\n".join(
         f"{k}: {v}" for k, v in sorted(evidence.items())) +
         "\n" + str(family) + "\n" + str(employment)).encode()
@@ -268,6 +274,13 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
                                        json={"details": education}), 201)
         for key, value in education.items():
             add(f"history.education.r_{UUID(education_row['id']).hex}.{key}", value)
+    if former_proposal:
+        former_record = ok(client.post(root + f"/repeatables/{former_proposal['id']}/decide",
+                                       json={"decision":"accept"}), 201)["created_record_id"]
+        for key in former:
+            pending = ok(client.post(root + f"/repeatables/master-records/{former_record}/fields/{key}/evidence",
+                                     json={"document_id":doc,"expected_record_version":1}), 201)
+            verify(pending["fact_id"])
     reviews = ok(client.get(root + "/repeat-collection-review"))["collections"]
     for row in reviews:
         add(row["review_fact_path"], row["collection_sha256"])
@@ -280,8 +293,16 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
         assert "highest_prior_education_selection_unverified" in education_review["blockers"]
         choice = next(x for x in education_review["choices"] if x["record_id"] == education_row["id"])
         add(education_review["selection_fact_path"], choice["value"])
+    if former_proposal:
+        supplemental_review = ok(client.get(prep + "/preview"))["supplemental_reconciliation"]
+        assert "previous_relationship_selection_unverified" in supplemental_review["blockers"]
+        choice = next(x for x in supplemental_review["choices"] if x["record_id"] == former_record)
+        add(supplemental_review["selection_fact_path"], choice["value"])
     study_preview = ok(client.get(prep + "/preview"))
     assert study_preview["verified_subset_complete"], study_preview["blockers"]
+    if former_proposal:
+        assert study_preview["supplemental_reconciliation"]["reviewed_internal_selection"]
+        assert study_preview["supplemental_reconciliation"]["selected_record_id"] == former_record
     if context == "inside_canada":
         assert study_preview["education_reconciliation"]["reviewed_internal_selection"]
         assert study_preview["education_reconciliation"]["selected_record_id"] == education_row["id"]
