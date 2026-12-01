@@ -34,6 +34,7 @@ DATE_PATHS = frozenset({
     "identity.passport_issue_date", "identity.passport_expiry_date",
     "education.program_start_date", "education.program_end_date",
     "identity.national_id_issue_date", "identity.national_id_expiry_date",
+    "identity.us_pr_card_expiry_date",
 })
 MONEY_PATHS = frozenset({"finance.tuition_cad", "finance.available_funds_cad",
                          "finance.room_board_cad", "finance.other_costs_cad"})
@@ -55,10 +56,24 @@ def validate_guided_value(path: str, state: dict) -> dict:
         "background.previous_canadian_application", "background.criminal_offence",
         "background.military_security_service", "background.violent_organization_association",
         "background.ill_treatment_or_desecration",
+        "identity.has_valid_us_pr_card",
+        "language.has_designated_test",
+        "application.has_correspondence_email",
+        "application.has_primary_phone",
     }:
         # "unsure" is an unresolved instruction-level declaration, never a
         # verified Boolean condition that can dismiss dependent questions.
         plausible = value in ("yes", "no")
+    elif path == "language.communication":
+        plausible = value in ("english", "french", "both", "neither")
+    elif path == "application.primary_phone_region":
+        plausible = value in ("canada_us", "other")
+    elif path == "application.primary_phone_type":
+        plausible = value in ("residence", "cellular", "business")
+    elif path == "application.correspondence_email":
+        plausible = len(value) <= 254 and bool(re.fullmatch(r"[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+", value))
+    elif path == "application.primary_phone_number":
+        plausible = bool(re.fullmatch(r"\+?[0-9]{5,15}", value))
     elif path == "finance.expenses_paid_by":
         plausible = value in ("myself", "parents", "other")
     elif path in {"education.highest_prior_start_month", "education.highest_prior_end_month"}:
@@ -161,7 +176,7 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
     # Rejected history is retained for audit, but only live details conflict.
     negative_detail_conflicts = sorted(
         field.canonical_path
-        for section in manifest.sections if section.key in {"ircc_background", "ircc_prior_education"}
+        for section in manifest.sections if section.key in {"ircc_background", "ircc_prior_education", "ircc_personal_contact"}
         for field in section.fields
         if field.condition and verified_values.get(field.condition.field_path) == "no"
         and any(f.field_path == field.canonical_path and f.review_status != "rejected"
