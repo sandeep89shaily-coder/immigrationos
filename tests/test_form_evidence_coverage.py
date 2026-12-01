@@ -447,3 +447,22 @@ def test_health_details_only_visible_after_verified_affirmative_declaration(api,
     data, field = report()
     assert field["status"] == "unresolved_condition"
     assert not data["verified_internal_subset"]
+
+
+def test_restoration_dates_are_hidden_but_live_evidence_blocks_review(api, monkeypatch):
+    client, _, _ = api
+    org, case, _ = make_case(api, "restoration-evidence")
+    values = {"immigration.current_country":"Canada","immigration.current_status":"other",
+              "immigration.current_status_other":"Out of status, restoration",
+              "immigration.current_status_dates_applicable":"no",
+              "immigration.current_status_from":"2024-01-01"}
+    scans = {add_fact(api, org, case, path, value):"cleared" for path,value in values.items()}
+    monkeypatch.setattr(coverage, "scan_status_by_document", lambda *args: scans)
+    result = client.get(endpoint(org,case,"IMM5709","inside_canada")).json()
+    assert "civil_status_evidence_conflict" in result["blockers"]
+    assert "inactive_civil_status_evidence" in result["civil_status_conflicts"]
+    row = next(f for f in result["fields"] if f["canonical_path"] == "immigration.current_status_from")
+    assert row["status"] == "inactive_condition"
+    assert row["value"] is None and not row["document_ids"]
+    assert not result["verified_internal_subset"]
+    assert not result["submission_supported"]
