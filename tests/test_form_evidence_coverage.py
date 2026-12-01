@@ -404,3 +404,46 @@ def test_same_address_branch_hides_live_residential_evidence_and_blocks_review(a
     assert "inactive_address_evidence_conflict" in result["address_conflicts"]
     assert "Synthetic private city" not in str(result)
     assert not result["verified_internal_subset"]
+
+
+@pytest.mark.parametrize("parent", ["background.tb_history_or_contact",
+                                  "background.health_services_beyond_medication"])
+@pytest.mark.parametrize("code,context", [("IMM1294","outside_canada"),("IMM5709","inside_canada")])
+def test_health_details_only_visible_after_verified_affirmative_declaration(api, monkeypatch, parent, code, context):
+    client, _, factory = api
+    org, case, _ = make_case(api, "health-" + uuid4().hex[:12])
+    detail = parent + "_details"
+    declaration = add_fact(api, org, case, parent, "yes")
+    supporting = add_fact(api, org, case, detail, "Fictional follow-up evidence")
+    scans = {supporting: "cleared"}
+    monkeypatch.setattr(coverage, "scan_status_by_document", lambda *args: scans)
+    def report():
+        response = client.get(endpoint(org, case, code, context))
+        assert response.status_code == 200, response.text
+        assert response.headers["Cache-Control"] == "no-store"
+        data = response.json()
+        return data, next(f for f in data["fields"] if f["canonical_path"] == detail)
+    data, field = report()
+    assert field["status"] == "unresolved_condition"
+    assert field["value"] is None and not field["document_ids"]
+    assert "Fictional follow-up evidence" not in str(data)
+    scans[declaration] = "cleared"
+    data, field = report()
+    assert field["status"] == "verified_source_value"
+    assert field["value"] == "Fictional follow-up evidence"
+    assert data["entire_official_form_complete"] is False
+    assert data["submission_supported"] is False
+    with factory() as db:
+        db.query(CaseFact).filter(CaseFact.document_id == declaration).one().value = "no"
+        db.commit()
+    data, field = report()
+    assert "negative_declaration_details_conflict" in data["blockers"]
+    assert not data["verified_internal_subset"]
+    assert field["status"] == "inactive_condition" and field["value"] is None
+    assert "Fictional follow-up evidence" not in str(data)
+    with factory() as db:
+        db.query(CaseFact).filter(CaseFact.document_id == declaration).one().value = "unsure"
+        db.commit()
+    data, field = report()
+    assert field["status"] == "unresolved_condition"
+    assert not data["verified_internal_subset"]
