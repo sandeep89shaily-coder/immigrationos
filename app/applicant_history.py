@@ -7,7 +7,7 @@ from datetime import date
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -243,7 +243,7 @@ def link_history_evidence(org_id: UUID, case_id: UUID, record_id: UUID, field_ke
 
 
 @router.get("/cases/{case_id}/repeat-collection-review")
-def repeat_collection_review(org_id: UUID, case_id: UUID,
+def repeat_collection_review(org_id: UUID, case_id: UUID, response: Response,
                              db: Session = Depends(get_db),
                              access: OrgAccess = Depends(get_org_access)):
     from app.collection_review import case_collection_reviews
@@ -252,6 +252,7 @@ def repeat_collection_review(org_id: UUID, case_id: UUID,
     case = db.scalar(select(Case).where(Case.org_id == org_id, Case.id == case_id))
     if case is None:
         raise HTTPException(404, "Case not available")
+    response.headers["Cache-Control"] = "no-store"
     return {"case_id": str(case_id), "collections": case_collection_reviews(
         db, case, scan_status_by_document(db, org_id, case_id)),
         "official_form_generation_allowed": False}
