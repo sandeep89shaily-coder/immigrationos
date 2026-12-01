@@ -120,6 +120,21 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
                       "immigration.current_status_dates_applicable":"no"})
         study.pop("immigration.current_status_from")
         study.pop("immigration.current_status_to")
+    if context == "inside_canada":
+        study.update({"identity.marital_status":"divorced", "history.has_previous_relationships":"yes",
+            "history.previous_partner.family_name": "Former Fictional",
+            "history.previous_partner.given_name": "Example",
+            "history.previous_partner.date_of_birth": "2000-02-01",
+            "history.previous_partner.relationship_type": "married",
+            "history.previous_partner.start_date": "2022-04-01",
+            "history.previous_partner.end_date": "2023-05-01",
+            "immigration.entry.first_date": "2024-01-01",
+            "immigration.entry.first_place": "Toronto",
+            "immigration.entry.original_purpose": "study",
+            "immigration.entry.recent_date": "2025-04-01",
+            "immigration.entry.recent_place": "Toronto",
+            "immigration.entry.latest_document_number": "FICTIONAL-DOC-01",
+        })
     study["application.correspondence_email"] = FICTIONAL_VALUES["representative_email"]
     for key, rep_key in {"street_number":"street_no","street_name":"street_name","unit":"unit","city":"city","country":"country","region":"province","postal_code":"postal_code"}.items():
         study["application.mailing." + key] = FICTIONAL_VALUES[rep_key]
@@ -171,6 +186,7 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     ok(claim(client, who, invitation["invite_token"], sub="journey-" + code.lower() + "-client"))
     answers = {**SYNTHETIC_ANSWERS, **{k: study[k] for k in SYNTHETIC_ANSWERS if k in study}}
     answers.update({key: value for key, value in study.items() if key in QUESTION_BY_PATH})
+    answers["planning.filing_location"] = context
     submitted = ok(_submit(client, case, fields=answers), 201)
     worksheet = ("FICTIONAL EVIDENCE ONLY\n" + "\n".join(
         f"{k}: {v}" for k, v in sorted(evidence.items())) +
@@ -269,8 +285,8 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     if context == "inside_canada":
         assert study_preview["education_reconciliation"]["reviewed_internal_selection"]
         assert study_preview["education_reconciliation"]["selected_record_id"] == education_row["id"]
-    assert study_preview["manifest_field_count"] == 99
-    assert study_preview["manifest_verified_field_count"] == (67 if context == "outside_canada" else 79)
+    assert study_preview["manifest_field_count"] == (105 if context == "outside_canada" else 112)
+    assert study_preview["manifest_verified_field_count"] == (67 if context == "outside_canada" else 91)
     prior_education = next(f for f in study_preview["manifest_fields"] if f["canonical_path"] == "education.highest_prior_start_month")
     assert prior_education["condition_state"] == ("active" if context == "inside_canada" else "inactive")
     previous = next(f for f in study_preview["manifest_fields"] if f["canonical_path"] == "background.previous_canadian_application_details")

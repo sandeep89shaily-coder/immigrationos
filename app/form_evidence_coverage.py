@@ -36,6 +36,8 @@ DATE_PATHS = frozenset({
     "identity.national_id_issue_date", "identity.national_id_expiry_date",
     "identity.us_pr_card_expiry_date", "identity.current_partner_start_date",
     "immigration.current_status_from", "immigration.current_status_to",
+    "history.previous_partner.date_of_birth", "history.previous_partner.start_date",
+    "history.previous_partner.end_date", "immigration.entry.first_date", "immigration.entry.recent_date",
 })
 MONEY_PATHS = frozenset({"finance.tuition_cad", "finance.available_funds_cad",
                          "finance.room_board_cad", "finance.other_costs_cad"})
@@ -71,6 +73,10 @@ def validate_guided_value(path: str, state: dict) -> dict:
     elif path in {"identity.marital_status", "immigration.current_status"}:
         from app.civil_status_evidence import STATUS_CHOICES
         plausible = value in STATUS_CHOICES[path]
+    elif path == "history.previous_partner.relationship_type":
+        plausible = value in ("married", "common_law")
+    elif path == "immigration.entry.original_purpose":
+        plausible = value in ("business", "tourism", "study", "work", "other")
     elif path == "application.mailing.kind":
         plausible = value in ("street", "po_box")
     elif path.startswith(("application.mailing.", "application.residential.")):
@@ -188,7 +194,7 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
     # Rejected history is retained for audit, but only live details conflict.
     negative_detail_conflicts = sorted(
         field.canonical_path
-        for section in manifest.sections if section.key in {"ircc_background", "ircc_prior_education", "ircc_personal_contact", "ircc_health_declarations"}
+        for section in manifest.sections if section.key in {"ircc_background", "ircc_prior_education", "ircc_personal_contact", "ircc_health_declarations", "ircc_former_relationship"}
         for field in section.fields
         if field.condition and verified_values.get(field.condition.field_path) == "no"
         and any(f.field_path == field.canonical_path and f.review_status != "rejected"
@@ -236,6 +242,21 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
            and any(s.field_path == f["canonical_path"] and s.review_status != "rejected"
                    and (s.value or "").strip() for s in scoped_facts) for f in fields):
         civil_issues.append("inactive_civil_status_evidence")
+    from app.entry_relationship_evidence import entry_relationship_conflicts
+    entry_issues = entry_relationship_conflicts(
+        {f["canonical_path"]: f["value"] for f in fields
+         if f["status"] == "verified_source_value" and f["condition_state"] == "active"},
+        filing_context=source.filing_context)
+    if any(f["canonical_path"].startswith("immigration.entry.")
+           and f["condition_state"] == "inactive"
+           and any(s.field_path == f["canonical_path"] and s.review_status != "rejected"
+                   and (s.value or "").strip() for s in scoped_facts) for f in fields):
+        entry_issues.append("inactive_entry_evidence_conflict")
+    # An outside-Canada packet must never export inside-only data; any live
+    # entry facts require professional scope reconciliation before capture.
+    if source.code == "IMM1294" and any(f.field_path.startswith("immigration.entry.")
+            and f.review_status != "rejected" for f in scoped_facts):
+        entry_issues.append("inside_only_entry_evidence")
     verified = sum(f["status"] == "verified_source_value" for f in fields)
     applicable = [f for f in fields if f["condition_state"] != "inactive"]
     unresolved_sections = any(x["state"].startswith("unresolved") for x in expanded)
@@ -243,6 +264,8 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
                      "invalid_evidence_value", "missing_case_document",
                      "source_scan_not_cleared"}
     blockers = []
+    if entry_issues:
+        blockers.append("entry_relationship_evidence_conflict")
     if civil_issues:
         blockers.append("civil_status_evidence_conflict")
     if address_issues:
@@ -285,7 +308,8 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
         "verified_internal_subset": verified == len(applicable) and not unresolved_sections
             and all(f["status"] != "unresolved_condition" for f in fields) and not (
             case.status == "closed" or open_issue_count
-            or meta["source_recheck_required"] or chronology or declaration_conflict or negative_detail_conflicts or address_issues or civil_issues),
+            or meta["source_recheck_required"] or chronology or declaration_conflict or negative_detail_conflicts or address_issues or civil_issues or entry_issues),
+        "entry_relationship_conflicts": sorted(set(entry_issues)),
         "civil_status_conflicts": sorted(set(civil_issues)),
         "address_conflicts": sorted(set(address_issues)),
         "chronology_conflicts": chronology,
