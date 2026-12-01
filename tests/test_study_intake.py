@@ -464,3 +464,23 @@ def test_prior_education_questionnaire_months_and_required_details():
                     {"education.has_postsecondary": "no"}):
         with pytest.raises(HTTPException):
             validate_answers({**complete, **changes})
+
+
+def test_contact_intake_conditional_values_and_syntax():
+    from app.study_intake import validate_answers
+    from fastapi import HTTPException
+    import pytest
+    base = {**SYNTHETIC_ANSWERS, "application.has_correspondence_email":"yes",
+            "application.has_primary_phone":"yes", "identity.has_valid_us_pr_card":"no"}
+    with pytest.raises(HTTPException):
+        validate_answers(base)
+    complete = {**base, "application.correspondence_email":"fixture@example.test",
+                "application.primary_phone_number":"+14165550100",
+                "application.primary_phone_region":"canada_us", "application.primary_phone_type":"cellular"}
+    assert validate_answers(complete)["application.correspondence_email"] == "fixture@example.test"
+    for changes in ({"application.correspondence_email":"invalid"},
+                    {"application.primary_phone_number":"bad-number"},
+                    {"application.has_correspondence_email":"no"},
+                    {"identity.has_valid_us_pr_card":"yes"}):
+        with pytest.raises(HTTPException):
+            validate_answers({**complete, **changes})
