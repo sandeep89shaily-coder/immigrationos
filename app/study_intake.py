@@ -32,7 +32,7 @@ from app.workspace_schemas import FactCreate
 
 
 SOURCE = "https://www.canada.ca/en/immigration-refugees-citizenship/services/application/application-forms-guides/imm1294.html"
-TEMPLATE_VERSION = "study-permit-civil-status-2026-11-30-v11"
+TEMPLATE_VERSION = "study-permit-entry-relationship-2026-11-30-v12"
 NOTICE_VERSION = "development-intake-notice-v1"
 NOTICE = (
     "ImmigrationOS is an experimental system for fictitious test cases only. "
@@ -233,6 +233,19 @@ QUESTIONS = (
     Question("immigration.current_status_dates_applicable", "Current status or residence dates applicable (reviewed)", "Immigration status", "choice", choices=("yes", "no", "unsure"), source_section="Personal details / Current residence and status"),
     Question("immigration.current_status_from", "Current status or residence start date", "Immigration status", "date", required=True, condition_path="immigration.current_status_dates_applicable", condition_value="yes", source_section="Personal details / Current residence and status"),
     Question("immigration.current_status_to", "Current status or residence end date", "Immigration status", "date", required=True, condition_path="immigration.current_status_dates_applicable", condition_value="yes", source_section="Personal details / Current residence and status"),
+    Question("history.previous_partner.family_name", "Former partner family name(s)", "Former relationship (one record)", "text", required=True, condition_path="history.has_previous_relationships", condition_value="yes", source_section="Personal details / Previous marriages or common-law relationships"),
+    Question("history.previous_partner.given_name", "Former partner given name(s)", "Former relationship (one record)", "text", required=True, condition_path="history.has_previous_relationships", condition_value="yes", source_section="Personal details / Previous marriages or common-law relationships"),
+    Question("history.previous_partner.date_of_birth", "Former partner date of birth", "Former relationship (one record)", "date", required=True, condition_path="history.has_previous_relationships", condition_value="yes", source_section="Personal details / Previous marriages or common-law relationships"),
+    Question("history.previous_partner.relationship_type", "Former relationship type", "Former relationship (one record)", "choice", required=True, condition_path="history.has_previous_relationships", condition_value="yes", choices=("married", "common_law", "unsure"), source_section="Personal details / Previous marriages or common-law relationships"),
+    Question("history.previous_partner.start_date", "Former relationship start date", "Former relationship (one record)", "date", required=True, condition_path="history.has_previous_relationships", condition_value="yes", source_section="Personal details / Previous marriages or common-law relationships"),
+    Question("history.previous_partner.end_date", "Former relationship end date", "Former relationship (one record)", "date", required=True, condition_path="history.has_previous_relationships", condition_value="yes", source_section="Personal details / Previous marriages or common-law relationships"),
+    Question("immigration.entry.first_date", "Date first entered Canada", "Canadian entry (inside Canada only)", "date", required=True, condition_path="planning.filing_location", condition_value="inside_canada", source_section="IMM5709 / Coming into Canada / Question 1"),
+    Question("immigration.entry.first_place", "Place first entered Canada", "Canadian entry (inside Canada only)", "text", required=True, condition_path="planning.filing_location", condition_value="inside_canada", source_section="IMM5709 / Coming into Canada / Question 1"),
+    Question("immigration.entry.original_purpose", "Original visit purpose", "Canadian entry (inside Canada only)", "choice", required=True, condition_path="planning.filing_location", condition_value="inside_canada", choices=("business", "tourism", "study", "work", "other", "unsure"), source_section="IMM5709 / Coming into Canada / Question 2"),
+    Question("immigration.entry.original_purpose_other", "Other original visit purpose details", "Canadian entry (inside Canada only)", "text", required=True, condition_path="immigration.entry.original_purpose", condition_value="other", source_section="IMM5709 / Coming into Canada / Question 2"),
+    Question("immigration.entry.recent_date", "Most recent Canadian entry date", "Canadian entry (inside Canada only)", "date", required=True, condition_path="planning.filing_location", condition_value="inside_canada", source_section="IMM5709 / Coming into Canada / Question 3"),
+    Question("immigration.entry.recent_place", "Most recent Canadian entry place", "Canadian entry (inside Canada only)", "text", required=True, condition_path="planning.filing_location", condition_value="inside_canada", source_section="IMM5709 / Coming into Canada / Question 3"),
+    Question("immigration.entry.latest_document_number", "Most recent visitor record, study or work permit document number", "Canadian entry (inside Canada only)", "text", required=True, condition_path="planning.filing_location", condition_value="inside_canada", source_section="IMM5709 / Coming into Canada / Question 4"),
     Question("planning.filing_location", "Where do you expect to apply?", "Application", "choice",
              choices=("inside_canada", "outside_canada", "unsure")),
 )
@@ -295,6 +308,9 @@ def validate_answers(answers: dict[str, str]) -> dict[str, str]:
             value = format(number, "f")
         normalized[path] = value
 
+    from app.entry_relationship_evidence import entry_relationship_conflicts
+    if entry_relationship_conflicts(normalized, filing_context=normalized.get("planning.filing_location")):
+        raise HTTPException(422, "Review inconsistent entry or former relationship evidence")
     from app.civil_status_evidence import civil_status_conflicts
     if civil_status_conflicts(normalized, filing_context=normalized.get("planning.filing_location")):
         raise HTTPException(422, "Review inconsistent marital or immigration status information")
