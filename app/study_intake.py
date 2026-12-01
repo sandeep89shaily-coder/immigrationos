@@ -12,7 +12,7 @@ import json
 import re
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
@@ -32,7 +32,7 @@ from app.workspace_schemas import FactCreate
 
 
 SOURCE = "https://www.canada.ca/en/immigration-refugees-citizenship/services/application/application-forms-guides/imm1294.html"
-TEMPLATE_VERSION = "study-permit-address-2026-11-30-v9"
+TEMPLATE_VERSION = "study-permit-health-2026-11-30-v10"
 NOTICE_VERSION = "development-intake-notice-v1"
 NOTICE = (
     "ImmigrationOS is an experimental system for fictitious test cases only. "
@@ -218,6 +218,10 @@ QUESTIONS = (
     Question("application.residential.country", "Residential country or territory", "Addresses", "text", required=True, condition_path="application.residential_same_as_mailing", condition_value="no", source_section="Contact information / Question 2"),
     Question("application.residential.region", "Residential province or state (not_applicable if none)", "Addresses", "text", required=True, condition_path="application.residential_same_as_mailing", condition_value="no", source_section="Contact information / Question 2"),
     Question("application.residential.postal_code", "Residential postal or ZIP code (not_applicable if none)", "Addresses", "text", required=True, condition_path="application.residential_same_as_mailing", condition_value="no", source_section="Contact information / Question 2"),
+    Question("background.tb_history_or_contact", "Applicant or family pulmonary tuberculosis history, or close TB contact within the last two years", "Health declarations (fictional only)", "choice", choices=("yes", "no", "unsure"), source_section="Background information / Question 1a"),
+    Question("background.tb_history_or_contact_details", "TB declaration details and affected family member name, if applicable", "Health declarations (fictional only)", "text", required=True, condition_path="background.tb_history_or_contact", condition_value="yes", source_section="Background information / Question 1c (internal separate follow-up)"),
+    Question("background.health_services_beyond_medication", "Physical or mental condition requiring health or social services beyond medication during Canadian stay", "Health declarations (fictional only)", "choice", choices=("yes", "no", "unsure"), source_section="Background information / Question 1b"),
+    Question("background.health_services_beyond_medication_details", "Details of health or social services declaration", "Health declarations (fictional only)", "text", required=True, condition_path="background.health_services_beyond_medication", condition_value="yes", source_section="Background information / Question 1c (internal separate follow-up)"),
     Question("planning.filing_location", "Where do you expect to apply?", "Application", "choice",
              choices=("inside_canada", "outside_canada", "unsure")),
 )
@@ -374,8 +378,9 @@ def submission_view(row, decisions=None):
 
 
 @client_router.get("")
-def client_questions(case_id: UUID, db: Session = Depends(get_db),
+def client_questions(case_id: UUID, response: Response, db: Session = Depends(get_db),
                      principal: Principal = Depends(get_principal)):
+    response.headers["Cache-Control"] = "no-store"
     db_verified_email(db, principal)
     grant = active_grant(db, principal, case_id)
     study_case(db, grant.org_id, case_id)
@@ -393,9 +398,10 @@ def client_questions(case_id: UUID, db: Session = Depends(get_db),
 
 
 @client_router.post("/submissions", status_code=201)
-def submit_intake(case_id: UUID, payload: SubmitAnswers,
+def submit_intake(case_id: UUID, payload: SubmitAnswers, response: Response,
                   db: Session = Depends(get_db),
                   principal: Principal = Depends(get_principal)):
+    response.headers["Cache-Control"] = "no-store"
     db_verified_email(db, principal)
     grant = active_grant(db, principal, case_id)
     case = study_case(db, grant.org_id, case_id, lock=True)
@@ -427,9 +433,10 @@ def submit_intake(case_id: UUID, payload: SubmitAnswers,
 
 
 @staff_router.get("")
-def consultant_submissions(org_id: UUID, case_id: UUID,
+def consultant_submissions(org_id: UUID, case_id: UUID, response: Response,
                            db: Session = Depends(get_db),
                            access: OrgAccess = Depends(get_org_access)):
+    response.headers["Cache-Control"] = "no-store"
     allow(access, STAFF_READ)
     study_case(db, org_id, case_id)
     rows = db.scalars(select(StudyIntakeSubmission).where(
@@ -458,8 +465,9 @@ def consultant_submissions(org_id: UUID, case_id: UUID,
 
 @staff_router.post("/{submission_id}/answers/{field_path}/decide", status_code=201)
 def decide_answer(org_id: UUID, case_id: UUID, submission_id: UUID, field_path: str,
-                  payload: AnswerDecision, db: Session = Depends(get_db),
+                  payload: AnswerDecision, response: Response, db: Session = Depends(get_db),
                   access: OrgAccess = Depends(get_org_access)):
+    response.headers["Cache-Control"] = "no-store"
     allow(access, STAFF_REVIEW)
     case = study_case(db, org_id, case_id, lock=True)
     if case.status == "closed":

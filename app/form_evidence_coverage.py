@@ -60,6 +60,7 @@ def validate_guided_value(path: str, state: dict) -> dict:
         "language.has_designated_test",
         "application.has_correspondence_email",
         "application.residential_same_as_mailing",
+        "background.tb_history_or_contact", "background.health_services_beyond_medication",
         "application.has_primary_phone",
     }:
         # "unsure" is an unresolved instruction-level declaration, never a
@@ -182,7 +183,7 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
     # Rejected history is retained for audit, but only live details conflict.
     negative_detail_conflicts = sorted(
         field.canonical_path
-        for section in manifest.sections if section.key in {"ircc_background", "ircc_prior_education", "ircc_personal_contact"}
+        for section in manifest.sections if section.key in {"ircc_background", "ircc_prior_education", "ircc_personal_contact", "ircc_health_declarations"}
         for field in section.fields
         if field.condition and verified_values.get(field.condition.field_path) == "no"
         and any(f.field_path == field.canonical_path and f.review_status != "rejected"

@@ -360,11 +360,17 @@ def guided_subset_manifest(source: ObservedForm) -> FormManifest:
         FieldDefinition("res_region", "Residential province or state (not_applicable if none)", "application.residential.region", condition=Condition("application.residential_same_as_mailing", "equals", "no"), source_url=source.ircc_source_url, source_section="Contact information / Question 2"),
         FieldDefinition("res_postal", "Residential postal or ZIP code (not_applicable if none)", "application.residential.postal_code", condition=Condition("application.residential_same_as_mailing", "equals", "no"), source_url=source.ircc_source_url, source_section="Contact information / Question 2"),
     ))
+    health = SectionDefinition("ircc_health_declarations", "Health declarations (review only)", (
+        FieldDefinition("tb_declaration", "Applicant or family pulmonary tuberculosis history, or close TB contact within the last two years", "background.tb_history_or_contact", source_url=source.ircc_source_url, source_section="Background information / Question 1a"),
+        FieldDefinition("tb_details", "TB declaration details and affected family member name, if applicable", "background.tb_history_or_contact_details", condition=Condition("background.tb_history_or_contact", "equals", "yes"), source_url=source.ircc_source_url, source_section="Background information / Question 1c (internal separate follow-up)"),
+        FieldDefinition("services_declaration", "Physical or mental condition requiring health or social services beyond medication during Canadian stay", "background.health_services_beyond_medication", source_url=source.ircc_source_url, source_section="Background information / Question 1b"),
+        FieldDefinition("services_details", "Details of health or social services declaration", "background.health_services_beyond_medication_details", condition=Condition("background.health_services_beyond_medication", "equals", "yes"), source_url=source.ircc_source_url, source_section="Background information / Question 1c (internal separate follow-up)"),
+    ))
     return FormManifest(
         code=source.code, form_revision=source.revision_label,
-        manifest_version="ircc-guidance-address-subset-2026-11-30-v8",
+        manifest_version="ircc-guidance-health-subset-2026-11-30-v9",
         filing_context=source.filing_context,
-        sections=(*observed.sections, guided, extra, finance, background, intended, prior, personal, addresses))
+        sections=(*observed.sections, guided, extra, finance, background, intended, prior, personal, addresses, health))
 
 
 MANIFESTS: dict[str, FormManifest] = {
