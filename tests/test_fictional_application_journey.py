@@ -46,6 +46,8 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
                      if c["id"] == case)
 
     study = {
+        "background.tb_history_or_contact": "no",
+        "background.health_services_beyond_medication": "no",
         "application.mailing.kind": "street",
         "application.mailing.street_number": "123",
         "application.mailing.street_name": "Example Street",
@@ -102,6 +104,9 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
         "history.has_previous_relationships": "no",
         "history.has_foreign_residences": "no",
     }
+    if context == "inside_canada":
+        study["background.tb_history_or_contact"] = "yes"
+        study["background.tb_history_or_contact_details"] = "Entirely fictional exposure declaration; no real person or medical history."
     study["application.correspondence_email"] = FICTIONAL_VALUES["representative_email"]
     for key, rep_key in {"street_number":"street_no","street_name":"street_name","unit":"unit","city":"city","country":"country","region":"province","postal_code":"postal_code"}.items():
         study["application.mailing." + key] = FICTIONAL_VALUES[rep_key]
@@ -251,8 +256,8 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     if context == "inside_canada":
         assert study_preview["education_reconciliation"]["reviewed_internal_selection"]
         assert study_preview["education_reconciliation"]["selected_record_id"] == education_row["id"]
-    assert study_preview["manifest_field_count"] == 84
-    assert study_preview["manifest_verified_field_count"] == (58 if context == "outside_canada" else 70)
+    assert study_preview["manifest_field_count"] == 88
+    assert study_preview["manifest_verified_field_count"] == (60 if context == "outside_canada" else 73)
     prior_education = next(f for f in study_preview["manifest_fields"] if f["canonical_path"] == "education.highest_prior_start_month")
     assert prior_education["condition_state"] == ("active" if context == "inside_canada" else "inactive")
     previous = next(f for f in study_preview["manifest_fields"] if f["canonical_path"] == "background.previous_canadian_application_details")
