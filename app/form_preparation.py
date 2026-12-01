@@ -23,6 +23,7 @@ from app.manifest_mapping import resolve_manifest_evidence
 from app.form_mapping import FormMappingBlocked
 from app.collection_review import case_collection_reviews
 from app.education_reconciliation import case_education_reconciliation
+from app.supplemental_reconciliation import case_supplemental_reconciliation
 from app.ircc_registry import REGISTRY
 from app.main import record_event
 from app.models import Case, CaseDocument, CaseFact, CaseIssue
@@ -33,7 +34,7 @@ from app.schemas import Role
 router = APIRouter(prefix="/api/v1/orgs/{org_id}/cases/{case_id}/form-preparation",
                    tags=["form-preparation"])
 EDITORS = {Role.owner, Role.admin, Role.consultant}
-MAPPING_VERSION = "canonical-study-reviewed-manifest-v10"
+MAPPING_VERSION = "canonical-study-reviewed-manifest-v11"
 MAX_SNAPSHOTS = 30
 
 
@@ -152,6 +153,9 @@ def _render_snapshot(db, org_id, case_id):
         db, case, next(c for c in collections if c["kind"] == "education"),
         coverage["fields"], facts, docs, scans)
     blocked.extend(education_review["blockers"])
+    supplemental_review = case_supplemental_reconciliation(
+        db, case, collections, coverage["fields"], facts, docs, scans)
+    blocked.extend(supplemental_review["blockers"])
     data = {"case_id": str(case_id), "package_id": str(pkg.id),
             "form_code": source.code, "source_revision": source.revision_label,
             "source_observed_on": source.last_checked.isoformat(),
@@ -168,6 +172,7 @@ def _render_snapshot(db, org_id, case_id):
                 x["status"] == "unresolved_condition" for x in coverage["fields"]),
             "repeat_collection_reviews": active_collections,
             "education_reconciliation": education_review,
+            "supplemental_reconciliation": supplemental_review,
             "blockers": sorted(set(blocked))}
     digest = hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True,
                                        separators=(",", ":")).encode("utf-8")).hexdigest()
@@ -196,6 +201,7 @@ def _view(packet):
             "manifest_verified_field_count": packet.field_snapshot.get("manifest_verified_field_count"),
             "repeat_collection_reviews": packet.field_snapshot.get("repeat_collection_reviews", []),
             "education_reconciliation": packet.field_snapshot.get("education_reconciliation"),
+            "supplemental_reconciliation": packet.field_snapshot.get("supplemental_reconciliation"),
             "blockers": packet.blocker_snapshot,
             "verified_subset_complete": packet.verified_subset_complete,
             "created_at": packet.created_at.isoformat(),
@@ -254,7 +260,7 @@ def capture_packet(org_id: UUID, case_id: UUID, payload: CapturePacket, response
             "fields", "manifest_fields", "manifest_version", "manifest_sha256",
             "manifest_coverage_sha256", "manifest_evidence_sha256",
             "manifest_evidence_field_count", "manifest_field_count",
-            "manifest_verified_field_count", "repeat_collection_reviews", "education_reconciliation")},
+            "manifest_verified_field_count", "repeat_collection_reviews", "education_reconciliation", "supplemental_reconciliation")},
         blocker_snapshot=snapshot["blockers"], verified_subset_complete=True,
         created_by_sub=access.principal.sub)
     db.add(pkt)
