@@ -344,6 +344,24 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     assert saved["is_current"] and not saved["submission_supported"]
     assert checkpoint(gate["snapshot_sha256"]).status_code == 409
     assert gate["blob_integrity_checked"]
+    with api[2]() as db:
+        f = db.query(CaseFact).filter(CaseFact.case_id == UUID(case),
+            CaseFact.field_path == "application.mailing.street_number",
+            CaseFact.review_status == "verified").one()
+        original_street = f.value
+        f.value = "999"
+        db.commit()
+    mismatch = ok(client.get(gate_url))
+    assert "representative_mailing_address_unresolved" in mismatch["current"]["blockers"]
+    assert not mismatch["history"][0]["is_current"]
+    with api[2]() as db:
+        f = db.query(CaseFact).filter(CaseFact.case_id == UUID(case),
+            CaseFact.field_path == "application.mailing.street_number",
+            CaseFact.review_status == "verified").one()
+        f.value = original_street
+        db.commit()
+    assert ok(client.get(gate_url))["history"][0]["is_current"]
+
     # An encrypted file can disappear or be replaced while the DB still
     # contains exactly the original metadata. The historical receipt must
     # then be stale, and the same snapshot cannot be recaptured.
