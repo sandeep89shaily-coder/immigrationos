@@ -34,7 +34,8 @@ DATE_PATHS = frozenset({
     "identity.passport_issue_date", "identity.passport_expiry_date",
     "education.program_start_date", "education.program_end_date",
     "identity.national_id_issue_date", "identity.national_id_expiry_date",
-    "identity.us_pr_card_expiry_date",
+    "identity.us_pr_card_expiry_date", "identity.current_partner_start_date",
+    "immigration.current_status_from", "immigration.current_status_to",
 })
 MONEY_PATHS = frozenset({"finance.tuition_cad", "finance.available_funds_cad",
                          "finance.room_board_cad", "finance.other_costs_cad"})
@@ -61,11 +62,15 @@ def validate_guided_value(path: str, state: dict) -> dict:
         "application.has_correspondence_email",
         "application.residential_same_as_mailing",
         "background.tb_history_or_contact", "background.health_services_beyond_medication",
+        "identity.current_partner_details_applicable", "immigration.current_status_dates_applicable",
         "application.has_primary_phone",
     }:
         # "unsure" is an unresolved instruction-level declaration, never a
         # verified Boolean condition that can dismiss dependent questions.
         plausible = value in ("yes", "no")
+    elif path in {"identity.marital_status", "immigration.current_status"}:
+        from app.civil_status_evidence import STATUS_CHOICES
+        plausible = value in STATUS_CHOICES[path]
     elif path == "application.mailing.kind":
         plausible = value in ("street", "po_box")
     elif path.startswith(("application.mailing.", "application.residential.")):
@@ -220,6 +225,17 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
            and any(s.field_path == f["canonical_path"] and s.review_status != "rejected"
                    and (s.value or "").strip() for s in scoped_facts) for f in fields):
         address_issues.append("inactive_address_evidence_conflict")
+    from app.civil_status_evidence import civil_status_conflicts
+    civil_issues = civil_status_conflicts(
+        {f["canonical_path"]: f["value"] for f in fields
+         if f["status"] == "verified_source_value" and f["condition_state"] == "active"},
+        filing_context=source.filing_context)
+    civil_paths = {field.canonical_path for section in manifest.sections
+                   if section.key == "ircc_civil_status" for field in section.fields}
+    if any(f["canonical_path"] in civil_paths and f["condition_state"] == "inactive"
+           and any(s.field_path == f["canonical_path"] and s.review_status != "rejected"
+                   and (s.value or "").strip() for s in scoped_facts) for f in fields):
+        civil_issues.append("inactive_civil_status_evidence")
     verified = sum(f["status"] == "verified_source_value" for f in fields)
     applicable = [f for f in fields if f["condition_state"] != "inactive"]
     unresolved_sections = any(x["state"].startswith("unresolved") for x in expanded)
@@ -227,6 +243,8 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
                      "invalid_evidence_value", "missing_case_document",
                      "source_scan_not_cleared"}
     blockers = []
+    if civil_issues:
+        blockers.append("civil_status_evidence_conflict")
     if address_issues:
         blockers.append("address_evidence_conflict")
     if declaration_conflict:
@@ -267,7 +285,8 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
         "verified_internal_subset": verified == len(applicable) and not unresolved_sections
             and all(f["status"] != "unresolved_condition" for f in fields) and not (
             case.status == "closed" or open_issue_count
-            or meta["source_recheck_required"] or chronology or declaration_conflict or negative_detail_conflicts or address_issues),
+            or meta["source_recheck_required"] or chronology or declaration_conflict or negative_detail_conflicts or address_issues or civil_issues),
+        "civil_status_conflicts": sorted(set(civil_issues)),
         "address_conflicts": sorted(set(address_issues)),
         "chronology_conflicts": chronology,
         "background_negative_details_conflicts": negative_detail_conflicts,
