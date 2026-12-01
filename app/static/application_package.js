@@ -90,7 +90,7 @@ async function renderPackage(){
  if(prep.blockers.length)body+='<p class="warning-text">Blocked: '+prep.blockers.map(x=>h(x.replaceAll('_',' '))).join(', ')+'</p>';
  body+=btn('Capture verified internal preparation packet','pkg:capture-preparation','smallbtn'+(prep.verified_subset_complete?'':' muted'));
 
- body+='<h3>Family, employment and education evidence review</h3>';
+ body+='<h3>Family, education, employment and supplemental history review</h3>';
  body+='<p class="meta">Internal collection checks only. An empty or unreviewed collection does not establish completeness.</p>';
  const canReview=['owner','admin','consultant'].includes(S.orgs.find(o=>o.id===S.org)?.role);
  const collections=canReview? (await api(q()+'/cases/'+encodeURIComponent(S.caseId)+'/repeat-collection-review')).collections : (prep.repeat_collection_reviews||[]);
@@ -124,6 +124,14 @@ async function renderPackage(){
    if(education.blockers.length)body+='<p class="warning-text">'+education.blockers.map(x=>h(x.replaceAll('_',' '))).join(' · ')+'</p>';
    if(education.mismatched_field_paths.length)body+='<p class="meta">Compare: '+education.mismatched_field_paths.map(h).join(', ')+'</p>';
    if(canReview&&education.choices.length&&!education.reviewed_internal_selection)body+=btn('Record highest education selection','pkg:education-selection','smallbtn');
+ }
+ const supplemental=prep.supplemental_reconciliation;
+ S.activeFormerSelection=supplemental||null;
+ if(supplemental?.blockers.length||supplemental?.selection_required){
+   body+='<h3>Previous relationships and foreign residence reconciliation</h3><p class="meta">Review all recorded periods and independently select the former partner for the current internal subset.</p>';
+   if(supplemental.blockers.length)body+='<p class="warning-text">'+supplemental.blockers.map(x=>h(x.replaceAll('_',' '))).join(' · ')+'</p>';
+   if(supplemental.mismatched_field_paths.length)body+='<p class="meta">Compare: '+supplemental.mismatched_field_paths.map(h).join(', ')+'</p>';
+   if(canReview&&supplemental.choices.length&&!supplemental.reviewed_internal_selection)body+=btn('Record former partner selection','pkg:former-selection','smallbtn');
  }
  if(gate){
    const current=gate.current;
@@ -207,6 +215,7 @@ async function pkgAction(action){
  if(action==='pkg:create')return pkgCreate();
  if(action==='pkg:capture-preparation')return pkgCapturePreparation();
  if(action==='pkg:education-selection')return pkgEducationSelection();
+ if(action==='pkg:former-selection')return pkgFormerSelection();
  if(action==='pkg:capture-checkpoint')return pkgCaptureCheckpoint();
  if(action.startsWith('pkg:collection-proof:'))return pkgCollectionProof(action.split(':')[2]);
  if(action==='pkg:capture-imm5476')return pkgCaptureImm5476();
@@ -340,6 +349,25 @@ function pkgEducationSelection(){
      const root=orgRoot+'/cases/'+encodeURIComponent(caseId), data=values(form);
      const latest=(await api(root+'/form-preparation/preview')).education_reconciliation;
      if(latest?.collection_sha256!==review.collection_sha256||!latest.choices.some(x=>x.value===data.selection))throw new Error('Education selection changed; reload review');
+     await api(root+'/facts',{method:'POST',body:{field_path:review.selection_fact_path,value:data.selection,document_id:data.document_id}});
+   });
+}
+
+function pkgFormerSelection(){
+ const review=S.activeFormerSelection, caseId=S.caseId, orgRoot=q();
+ if(!review?.choices.length)return toast('Refresh the former relationship review.');
+ const docs=S.data.docs||[];
+ if(!docs.length)return toast('Upload a fictional selection review document first.');
+ modal('<h2>Record former partner selection</h2><p>Inspect the complete reviewed relationship list and supporting document. The selected record does not replace the remaining history.</p><form>'+
+   selectField('selection','Reviewed former record',review.choices.map(x=>[x.value,x.label]))+
+   selectField('document_id','Supporting document',docs.map(x=>[x.id,x.filename]))+
+   '<label><input type="checkbox" name="confirmed" required> I reviewed this collection and the selected record.</label>'+
+   actions('Record pending selection')+'</form>',async form=>{
+     if(!form.querySelector('[name=confirmed]').checked)throw new Error('Confirmation required');
+     if(S.caseId!==caseId||q()!==orgRoot)throw new Error('Case changed; reopen review');
+     const root=orgRoot+'/cases/'+encodeURIComponent(caseId), data=values(form);
+     const latest=(await api(root+'/form-preparation/preview')).supplemental_reconciliation;
+     if(latest?.collection_sha256!==review.collection_sha256||!latest.choices.some(x=>x.value===data.selection))throw new Error('Relationship selection changed; reload review');
      await api(root+'/facts',{method:'POST',body:{field_path:review.selection_fact_path,value:data.selection,document_id:data.document_id}});
    });
 }
