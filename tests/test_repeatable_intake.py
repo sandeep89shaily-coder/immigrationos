@@ -202,3 +202,30 @@ def test_supplemental_master_readback_not_accessible_to_portal_or_other_case(api
     assert client.get(f"/api/v1/orgs/{org}/cases/{uuid4()}/repeatables/master-records").status_code==404
     who.update(sub="unrelated-supplemental-principal",email=None,email_verified=False)
     assert client.get(office+"/master-records").status_code==404
+
+
+def test_supplemental_correction_is_version_bound_and_scoped(api):
+    client,who,factory = api
+    org,case,staff = _open_client(api,"supplemental-correction")
+    portal,office = _urls(org,case)
+    details = {"country":"Fictionland","status":"student",
+               "start_date":"2022-01-01","end_date":"2023-01-01"}
+    proposed = _send(client,portal,"foreign_residence",details)
+    assert proposed.status_code == 201, proposed.text
+    who.update(sub=staff,email=None,email_verified=False)
+    accepted = client.post(office+f"/{proposed.json()['id']}/decide",json={"decision":"accept"})
+    assert accepted.status_code == 201, accepted.text
+    record = accepted.json()["created_record_id"]
+    root = office+"/master-records/"+record
+    corrected = {**details,"end_date":"2023-02-01"}
+    assert client.put(root,json={"details":corrected,"expected_record_version":2}).status_code == 409
+    result = client.put(root,json={"details":corrected,"expected_record_version":1})
+    assert result.status_code == 200, result.text
+    assert result.json()["version"] == 2
+    assert result.json()["verified_evidence"] is False
+    assert result.headers["Cache-Control"] == "no-store"
+    assert client.put(root,json={"details":details,"expected_record_version":1}).status_code == 409
+    assert client.post(root+"/fields/country/evidence",json={
+        "document_id":"00000000-0000-0000-0000-000000000001","expected_record_version":1}).status_code == 409
+    who["sub"] = "unassigned-outsider"
+    assert client.put(root,json={"details":details,"expected_record_version":2}).status_code == 404
