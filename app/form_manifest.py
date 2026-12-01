@@ -379,11 +379,28 @@ def guided_subset_manifest(source: ObservedForm) -> FormManifest:
         FieldDefinition("status_from", "Current status or residence start date", "immigration.current_status_from", condition=Condition("immigration.current_status_dates_applicable", "equals", "yes"), source_url=source.ircc_source_url, source_section="Personal details / Question " + "7"),
         FieldDefinition("status_to", "Current status or residence end date", "immigration.current_status_to", condition=Condition("immigration.current_status_dates_applicable", "equals", "yes"), source_url=source.ircc_source_url, source_section="Personal details / Question " + "7"),
     ))
+    former = SectionDefinition("ircc_former_relationship", "Former partner details (one reviewed record)", (
+        FieldDefinition("former_family", "Former partner family name(s)", "history.previous_partner.family_name", condition=Condition("history.has_previous_relationships", "equals", "yes"), source_url=source.ircc_source_url, source_section="Personal details / Question " + ("11" if source.code == "IMM1294" else "10")),
+        FieldDefinition("former_given", "Former partner given name(s)", "history.previous_partner.given_name", condition=Condition("history.has_previous_relationships", "equals", "yes"), source_url=source.ircc_source_url, source_section="Personal details / Question " + ("11" if source.code == "IMM1294" else "10")),
+        FieldDefinition("former_dob", "Former partner date of birth", "history.previous_partner.date_of_birth", condition=Condition("history.has_previous_relationships", "equals", "yes"), source_url=source.ircc_source_url, source_section="Personal details / Question " + ("11" if source.code == "IMM1294" else "10")),
+        FieldDefinition("former_type", "Former relationship type", "history.previous_partner.relationship_type", condition=Condition("history.has_previous_relationships", "equals", "yes"), source_url=source.ircc_source_url, source_section="Personal details / Question " + ("11" if source.code == "IMM1294" else "10")),
+        FieldDefinition("former_start", "Former relationship start date", "history.previous_partner.start_date", condition=Condition("history.has_previous_relationships", "equals", "yes"), source_url=source.ircc_source_url, source_section="Personal details / Question " + ("11" if source.code == "IMM1294" else "10")),
+        FieldDefinition("former_end", "Former relationship end date", "history.previous_partner.end_date", condition=Condition("history.has_previous_relationships", "equals", "yes"), source_url=source.ircc_source_url, source_section="Personal details / Question " + ("11" if source.code == "IMM1294" else "10")),
+    ))
+    entry = SectionDefinition("ircc_canadian_entry", "Coming into Canada", (
+        FieldDefinition("first_date", "Date first entered Canada", "immigration.entry.first_date", source_url=source.ircc_source_url, source_section="Coming into Canada / Question 1"),
+        FieldDefinition("first_place", "Place first entered Canada", "immigration.entry.first_place", source_url=source.ircc_source_url, source_section="Coming into Canada / Question 1"),
+        FieldDefinition("purpose", "Original visit purpose", "immigration.entry.original_purpose", source_url=source.ircc_source_url, source_section="Coming into Canada / Question 2"),
+        FieldDefinition("purpose_other", "Other original visit purpose details", "immigration.entry.original_purpose_other", condition=Condition("immigration.entry.original_purpose", "equals", "other"), source_url=source.ircc_source_url, source_section="Coming into Canada / Question 2"),
+        FieldDefinition("recent_date", "Most recent Canadian entry date", "immigration.entry.recent_date", source_url=source.ircc_source_url, source_section="Coming into Canada / Question 3"),
+        FieldDefinition("recent_place", "Most recent Canadian entry place", "immigration.entry.recent_place", source_url=source.ircc_source_url, source_section="Coming into Canada / Question 3"),
+        FieldDefinition("document", "Most recent visitor record, study or work permit document number", "immigration.entry.latest_document_number", source_url=source.ircc_source_url, source_section="Coming into Canada / Question 4"),
+    ))
     return FormManifest(
         code=source.code, form_revision=source.revision_label,
-        manifest_version="ircc-guidance-civil-status-subset-2026-11-30-v10",
+        manifest_version="ircc-guidance-entry-relationship-subset-2026-11-30-v11",
         filing_context=source.filing_context,
-        sections=(*observed.sections, guided, extra, finance, background, intended, prior, personal, addresses, health, civil))
+        sections=(*observed.sections, guided, extra, finance, background, intended, prior, personal, addresses, health, civil, former, *((entry,) if source.code == "IMM5709" else ())))
 
 
 MANIFESTS: dict[str, FormManifest] = {
