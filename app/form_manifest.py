@@ -341,11 +341,30 @@ def guided_subset_manifest(source: ObservedForm) -> FormManifest:
         FieldDefinition("phone_type", "Primary telephone type", "application.primary_phone_type", condition=Condition("application.has_primary_phone", "equals", "yes"), source_url=source.ircc_source_url, source_section="Contact information / Question 3"),
         FieldDefinition("phone_number", "Primary telephone including country code (digits, optional leading +)", "application.primary_phone_number", condition=Condition("application.has_primary_phone", "equals", "yes"), source_url=source.ircc_source_url, source_section="Contact information / Question 3"),
     ))
+    addresses = SectionDefinition("ircc_addresses", "Mailing and residential address evidence", (
+        FieldDefinition("mail_kind", "Mailing address format", "application.mailing.kind", source_url=source.ircc_source_url, source_section="Contact information / Question 1"),
+        FieldDefinition("mail_box", "Mailing post office box", "application.mailing.po_box", condition=Condition("application.mailing.kind", "equals", "po_box"), source_url=source.ircc_source_url, source_section="Contact information / Question 1"),
+        FieldDefinition("mail_no", "Mailing street number", "application.mailing.street_number", condition=Condition("application.mailing.kind", "equals", "street"), source_url=source.ircc_source_url, source_section="Contact information / Question 1"),
+        FieldDefinition("mail_street", "Mailing street name", "application.mailing.street_name", condition=Condition("application.mailing.kind", "equals", "street"), source_url=source.ircc_source_url, source_section="Contact information / Question 1"),
+        FieldDefinition("mail_unit", "Mailing apartment or unit (not_applicable if none)", "application.mailing.unit", source_url=source.ircc_source_url, source_section="Contact information / Question 1"),
+        FieldDefinition("mail_city", "Mailing city or town", "application.mailing.city", source_url=source.ircc_source_url, source_section="Contact information / Question 1"),
+        FieldDefinition("mail_country", "Mailing country or territory (Canada for IMM5709)", "application.mailing.country", source_url=source.ircc_source_url, source_section="Contact information / Question 1"),
+        FieldDefinition("mail_region", "Mailing province or state (not_applicable if none)", "application.mailing.region", source_url=source.ircc_source_url, source_section="Contact information / Question 1"),
+        FieldDefinition("mail_postal", "Mailing postal or ZIP code (not_applicable if none)", "application.mailing.postal_code", source_url=source.ircc_source_url, source_section="Contact information / Question 1"),
+        FieldDefinition("same_address", "Residential address is the same as mailing address", "application.residential_same_as_mailing", source_url=source.ircc_source_url, source_section="Contact information / Question 2"),
+        FieldDefinition("res_no", "Residential street number", "application.residential.street_number", condition=Condition("application.residential_same_as_mailing", "equals", "no"), source_url=source.ircc_source_url, source_section="Contact information / Question 2"),
+        FieldDefinition("res_street", "Residential street name", "application.residential.street_name", condition=Condition("application.residential_same_as_mailing", "equals", "no"), source_url=source.ircc_source_url, source_section="Contact information / Question 2"),
+        FieldDefinition("res_unit", "Residential apartment or unit (not_applicable if none)", "application.residential.unit", condition=Condition("application.residential_same_as_mailing", "equals", "no"), source_url=source.ircc_source_url, source_section="Contact information / Question 2"),
+        FieldDefinition("res_city", "Residential city or town", "application.residential.city", condition=Condition("application.residential_same_as_mailing", "equals", "no"), source_url=source.ircc_source_url, source_section="Contact information / Question 2"),
+        FieldDefinition("res_country", "Residential country or territory", "application.residential.country", condition=Condition("application.residential_same_as_mailing", "equals", "no"), source_url=source.ircc_source_url, source_section="Contact information / Question 2"),
+        FieldDefinition("res_region", "Residential province or state (not_applicable if none)", "application.residential.region", condition=Condition("application.residential_same_as_mailing", "equals", "no"), source_url=source.ircc_source_url, source_section="Contact information / Question 2"),
+        FieldDefinition("res_postal", "Residential postal or ZIP code (not_applicable if none)", "application.residential.postal_code", condition=Condition("application.residential_same_as_mailing", "equals", "no"), source_url=source.ircc_source_url, source_section="Contact information / Question 2"),
+    ))
     return FormManifest(
         code=source.code, form_revision=source.revision_label,
-        manifest_version="ircc-guidance-personal-contact-subset-2026-11-30-v7",
+        manifest_version="ircc-guidance-address-subset-2026-11-30-v8",
         filing_context=source.filing_context,
-        sections=(*observed.sections, guided, extra, finance, background, intended, prior, personal))
+        sections=(*observed.sections, guided, extra, finance, background, intended, prior, personal, addresses))
 
 
 MANIFESTS: dict[str, FormManifest] = {
