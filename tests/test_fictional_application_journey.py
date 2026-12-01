@@ -46,6 +46,13 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
                      if c["id"] == case)
 
     study = {
+        "identity.marital_status": "single",
+        "identity.current_partner_details_applicable": "no",
+        "immigration.current_country": "Fictionland",
+        "immigration.current_status": "citizen",
+        "immigration.current_status_dates_applicable": "yes",
+        "immigration.current_status_from": "2001-06-09",
+        "immigration.current_status_to": "2026-11-30",
         "background.tb_history_or_contact": "no",
         "background.health_services_beyond_medication": "no",
         "application.mailing.kind": "street",
@@ -107,6 +114,12 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     if context == "inside_canada":
         study["background.tb_history_or_contact"] = "yes"
         study["background.tb_history_or_contact_details"] = "Entirely fictional exposure declaration; no real person or medical history."
+    if context == "inside_canada":
+        study.update({"immigration.current_country":"Canada", "immigration.current_status":"other",
+                      "immigration.current_status_other":"Out of status, restoration",
+                      "immigration.current_status_dates_applicable":"no"})
+        study.pop("immigration.current_status_from")
+        study.pop("immigration.current_status_to")
     study["application.correspondence_email"] = FICTIONAL_VALUES["representative_email"]
     for key, rep_key in {"street_number":"street_no","street_name":"street_name","unit":"unit","city":"city","country":"country","region":"province","postal_code":"postal_code"}.items():
         study["application.mailing." + key] = FICTIONAL_VALUES[rep_key]
@@ -256,8 +269,8 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     if context == "inside_canada":
         assert study_preview["education_reconciliation"]["reviewed_internal_selection"]
         assert study_preview["education_reconciliation"]["selected_record_id"] == education_row["id"]
-    assert study_preview["manifest_field_count"] == 88
-    assert study_preview["manifest_verified_field_count"] == (60 if context == "outside_canada" else 73)
+    assert study_preview["manifest_field_count"] == 99
+    assert study_preview["manifest_verified_field_count"] == (67 if context == "outside_canada" else 79)
     prior_education = next(f for f in study_preview["manifest_fields"] if f["canonical_path"] == "education.highest_prior_start_month")
     assert prior_education["condition_state"] == ("active" if context == "inside_canada" else "inactive")
     previous = next(f for f in study_preview["manifest_fields"] if f["canonical_path"] == "background.previous_canadian_application_details")
