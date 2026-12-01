@@ -37,15 +37,15 @@ def test_empty_case_preview_reports_financing_gaps_and_never_exports(api):
     assert result.status_code == 200, result.text
     assert result.headers["cache-control"] == "no-store"
     data = result.json()
-    assert data["internal_preview_field_count"] == 67
+    assert data["internal_preview_field_count"] == 84
     assert data["verified_preview_field_count"] == 0
-    assert data["missing_preview_field_count"] == 42
-    assert data["guided_source_field_count"] == 61
+    assert data["missing_preview_field_count"] == 49
+    assert data["guided_source_field_count"] == 78
     assert data["entire_official_form_complete"] is False
     assert data["pdf_export_available"] is False
     assert data["submission_supported"] is False
     assert all(field["value"] is None for field in data["fields"])
-    assert sum(row["status"] == "unresolved_condition" for row in data["fields"]) == 25
+    assert sum(row["status"] == "unresolved_condition" for row in data["fields"]) == 35
 
 
 @pytest.mark.parametrize(("code", "context"), [
@@ -390,4 +390,17 @@ def test_negative_contact_declaration_cannot_hide_active_email_evidence(api, mon
     result = client.get(endpoint(org,case)).json()
     assert "negative_declaration_details_conflict" in result["blockers"]
     assert "fixture@example.test" not in str(result)
+    assert not result["verified_internal_subset"]
+
+
+def test_same_address_branch_hides_live_residential_evidence_and_blocks_review(api, monkeypatch):
+    client, _, _ = api
+    org, case, _ = make_case(api, "address-conditional-conflict")
+    flag = add_fact(api, org, case, "application.residential_same_as_mailing", "yes")
+    city = add_fact(api, org, case, "application.residential.city", "Synthetic private city")
+    monkeypatch.setattr(coverage, "scan_status_by_document", lambda *args: {flag:"cleared",city:"cleared"})
+    result = client.get(endpoint(org,case)).json()
+    assert "address_evidence_conflict" in result["blockers"]
+    assert "inactive_address_evidence_conflict" in result["address_conflicts"]
+    assert "Synthetic private city" not in str(result)
     assert not result["verified_internal_subset"]

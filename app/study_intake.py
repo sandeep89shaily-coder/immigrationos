@@ -32,7 +32,7 @@ from app.workspace_schemas import FactCreate
 
 
 SOURCE = "https://www.canada.ca/en/immigration-refugees-citizenship/services/application/application-forms-guides/imm1294.html"
-TEMPLATE_VERSION = "study-permit-personal-contact-2026-11-30-v8"
+TEMPLATE_VERSION = "study-permit-address-2026-11-30-v9"
 NOTICE_VERSION = "development-intake-notice-v1"
 NOTICE = (
     "ImmigrationOS is an experimental system for fictitious test cases only. "
@@ -201,6 +201,23 @@ QUESTIONS = (
     Question("application.primary_phone_region", "Primary telephone region", "Correspondence", "choice", required=True, condition_path="application.has_primary_phone", condition_value="yes", choices=("canada_us", "other", "unsure"), source_section="Contact information / Question 3"),
     Question("application.primary_phone_type", "Primary telephone type", "Correspondence", "choice", required=True, condition_path="application.has_primary_phone", condition_value="yes", choices=("residence", "cellular", "business", "unsure"), source_section="Contact information / Question 3"),
     Question("application.primary_phone_number", "Primary telephone including country code (digits, optional leading +)", "Correspondence", "text", required=True, condition_path="application.has_primary_phone", condition_value="yes", source_section="Contact information / Question 3"),
+    Question("application.mailing.kind", "Mailing address format", "Addresses", "choice", choices=("street", "po_box", "unsure"), source_section="Contact information / Question 1"),
+    Question("application.mailing.po_box", "Mailing post office box", "Addresses", "text", required=True, condition_path="application.mailing.kind", condition_value="po_box", source_section="Contact information / Question 1"),
+    Question("application.mailing.street_number", "Mailing street number", "Addresses", "text", required=True, condition_path="application.mailing.kind", condition_value="street", source_section="Contact information / Question 1"),
+    Question("application.mailing.street_name", "Mailing street name", "Addresses", "text", required=True, condition_path="application.mailing.kind", condition_value="street", source_section="Contact information / Question 1"),
+    Question("application.mailing.unit", "Mailing apartment or unit (not_applicable if none)", "Addresses", "text", source_section="Contact information / Question 1"),
+    Question("application.mailing.city", "Mailing city or town", "Addresses", "text", source_section="Contact information / Question 1"),
+    Question("application.mailing.country", "Mailing country or territory (Canada for IMM5709)", "Addresses", "text", source_section="Contact information / Question 1"),
+    Question("application.mailing.region", "Mailing province or state (not_applicable if none)", "Addresses", "text", source_section="Contact information / Question 1"),
+    Question("application.mailing.postal_code", "Mailing postal or ZIP code (not_applicable if none)", "Addresses", "text", source_section="Contact information / Question 1"),
+    Question("application.residential_same_as_mailing", "Residential address is the same as mailing address", "Addresses", "choice", choices=("yes", "no", "unsure"), source_section="Contact information / Question 2"),
+    Question("application.residential.street_number", "Residential street number", "Addresses", "text", required=True, condition_path="application.residential_same_as_mailing", condition_value="no", source_section="Contact information / Question 2"),
+    Question("application.residential.street_name", "Residential street name", "Addresses", "text", required=True, condition_path="application.residential_same_as_mailing", condition_value="no", source_section="Contact information / Question 2"),
+    Question("application.residential.unit", "Residential apartment or unit (not_applicable if none)", "Addresses", "text", required=True, condition_path="application.residential_same_as_mailing", condition_value="no", source_section="Contact information / Question 2"),
+    Question("application.residential.city", "Residential city or town", "Addresses", "text", required=True, condition_path="application.residential_same_as_mailing", condition_value="no", source_section="Contact information / Question 2"),
+    Question("application.residential.country", "Residential country or territory", "Addresses", "text", required=True, condition_path="application.residential_same_as_mailing", condition_value="no", source_section="Contact information / Question 2"),
+    Question("application.residential.region", "Residential province or state (not_applicable if none)", "Addresses", "text", required=True, condition_path="application.residential_same_as_mailing", condition_value="no", source_section="Contact information / Question 2"),
+    Question("application.residential.postal_code", "Residential postal or ZIP code (not_applicable if none)", "Addresses", "text", required=True, condition_path="application.residential_same_as_mailing", condition_value="no", source_section="Contact information / Question 2"),
     Question("planning.filing_location", "Where do you expect to apply?", "Application", "choice",
              choices=("inside_canada", "outside_canada", "unsure")),
 )
@@ -262,6 +279,10 @@ def validate_answers(answers: dict[str, str]) -> dict[str, str]:
                 raise HTTPException(422, "Amount must be a finite positive CAD amount")
             value = format(number, "f")
         normalized[path] = value
+
+    from app.address_evidence import address_conflicts
+    if address_conflicts(normalized):
+        raise HTTPException(422, "Review inconsistent address information")
 
     # Conditional data is rejected when the predicate is not satisfied. This
     # prevents hidden, stale answers from being submitted accidentally.

@@ -46,6 +46,15 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
                      if c["id"] == case)
 
     study = {
+        "application.mailing.kind": "street",
+        "application.mailing.street_number": "123",
+        "application.mailing.street_name": "Example Street",
+        "application.mailing.unit": "100",
+        "application.mailing.city": "Toronto",
+        "application.mailing.country": "Canada",
+        "application.mailing.region": "Ontario",
+        "application.mailing.postal_code": "M5V 0A0",
+        "application.residential_same_as_mailing": "yes",
         "identity.birth_city": "Example City",
         "identity.birth_country": "Fictionland",
         "identity.has_valid_us_pr_card": "no",
@@ -94,6 +103,19 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
         "history.has_foreign_residences": "no",
     }
     study["application.correspondence_email"] = FICTIONAL_VALUES["representative_email"]
+    for key, rep_key in {"street_number":"street_no","street_name":"street_name","unit":"unit","city":"city","country":"country","region":"province","postal_code":"postal_code"}.items():
+        study["application.mailing." + key] = FICTIONAL_VALUES[rep_key]
+    if context == "inside_canada":
+        study["application.residential_same_as_mailing"] = "no"
+        study.update({
+            "application.residential.street_number": "55",
+            "application.residential.street_name": "Fictional Avenue",
+            "application.residential.unit": "not_applicable",
+            "application.residential.city": "Example City",
+            "application.residential.country": "Canada",
+            "application.residential.region": "Ontario",
+            "application.residential.postal_code": "M5V 1A1",
+        })
     if context == "outside_canada":
         study.update({"identity.has_valid_us_pr_card": "yes",
                       "identity.us_pr_card_number": "FICTIONAL-CARD",
@@ -229,8 +251,8 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     if context == "inside_canada":
         assert study_preview["education_reconciliation"]["reviewed_internal_selection"]
         assert study_preview["education_reconciliation"]["selected_record_id"] == education_row["id"]
-    assert study_preview["manifest_field_count"] == 67
-    assert study_preview["manifest_verified_field_count"] == (49 if context == "outside_canada" else 54)
+    assert study_preview["manifest_field_count"] == 84
+    assert study_preview["manifest_verified_field_count"] == (58 if context == "outside_canada" else 70)
     prior_education = next(f for f in study_preview["manifest_fields"] if f["canonical_path"] == "education.highest_prior_start_month")
     assert prior_education["condition_state"] == ("active" if context == "inside_canada" else "inactive")
     previous = next(f for f in study_preview["manifest_fields"] if f["canonical_path"] == "background.previous_canadian_application_details")
@@ -322,6 +344,24 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     assert saved["is_current"] and not saved["submission_supported"]
     assert checkpoint(gate["snapshot_sha256"]).status_code == 409
     assert gate["blob_integrity_checked"]
+    with api[2]() as db:
+        f = db.query(CaseFact).filter(CaseFact.case_id == UUID(case),
+            CaseFact.field_path == "application.mailing.street_number",
+            CaseFact.review_status == "verified").one()
+        original_street = f.value
+        f.value = "999"
+        db.commit()
+    mismatch = ok(client.get(gate_url))
+    assert "representative_mailing_address_unresolved" in mismatch["current"]["blockers"]
+    assert not mismatch["history"][0]["is_current"]
+    with api[2]() as db:
+        f = db.query(CaseFact).filter(CaseFact.case_id == UUID(case),
+            CaseFact.field_path == "application.mailing.street_number",
+            CaseFact.review_status == "verified").one()
+        f.value = original_street
+        db.commit()
+    assert ok(client.get(gate_url))["history"][0]["is_current"]
+
     # An encrypted file can disappear or be replaced while the DB still
     # contains exactly the original metadata. The historical receipt must
     # then be stale, and the same snapshot cannot be recaptured.

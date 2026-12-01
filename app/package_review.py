@@ -90,6 +90,9 @@ def build_package_review(db, org_id, case_id, *, lock=False):
             if f["key"] == "representative_email" and f["status"] == "verified_source_value"), None)
         if not correspondence or not rep_email or correspondence != rep_email:
             blockers.append("representative_correspondence_email_unresolved")
+        from app.address_evidence import representative_mailing_matches
+        if not representative_mailing_matches(study.get("manifest_fields", []), rep["fields"]):
+            blockers.append("representative_mailing_address_unresolved")
         if not rep["internal_data_bridge_ready"]:
             blockers.append("representative_preparation_unresolved")
         rep_packet = _matching_packet(db, IMM5476ReviewPacket, pkg,

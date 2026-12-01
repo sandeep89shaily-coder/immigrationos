@@ -59,11 +59,17 @@ def validate_guided_value(path: str, state: dict) -> dict:
         "identity.has_valid_us_pr_card",
         "language.has_designated_test",
         "application.has_correspondence_email",
+        "application.residential_same_as_mailing",
         "application.has_primary_phone",
     }:
         # "unsure" is an unresolved instruction-level declaration, never a
         # verified Boolean condition that can dismiss dependent questions.
         plausible = value in ("yes", "no")
+    elif path == "application.mailing.kind":
+        plausible = value in ("street", "po_box")
+    elif path.startswith(("application.mailing.", "application.residential.")):
+        from app.address_evidence import plausible_address_component
+        plausible = plausible_address_component(path, value)
     elif path == "language.communication":
         plausible = value in ("english", "french", "both", "neither")
     elif path == "application.primary_phone_region":
@@ -203,6 +209,16 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
                 "source_section": field["source_section"], **state})
 
 
+    from app.address_evidence import address_conflicts
+    address_issues = address_conflicts(
+        {f["canonical_path"]: f["value"] for f in fields
+         if f["status"] == "verified_source_value" and f["condition_state"] == "active"},
+        filing_context=source.filing_context)
+    if any(f["canonical_path"].startswith(("application.mailing.", "application.residential."))
+           and f["condition_state"] == "inactive"
+           and any(s.field_path == f["canonical_path"] and s.review_status != "rejected"
+                   and (s.value or "").strip() for s in scoped_facts) for f in fields):
+        address_issues.append("inactive_address_evidence_conflict")
     verified = sum(f["status"] == "verified_source_value" for f in fields)
     applicable = [f for f in fields if f["condition_state"] != "inactive"]
     unresolved_sections = any(x["state"].startswith("unresolved") for x in expanded)
@@ -210,6 +226,8 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
                      "invalid_evidence_value", "missing_case_document",
                      "source_scan_not_cleared"}
     blockers = []
+    if address_issues:
+        blockers.append("address_evidence_conflict")
     if declaration_conflict:
         blockers.append("legacy_refusal_declaration_conflict")
     if negative_detail_conflicts:
@@ -248,7 +266,8 @@ def reviewed_subset_report(*, source: ObservedForm, case: Case,
         "verified_internal_subset": verified == len(applicable) and not unresolved_sections
             and all(f["status"] != "unresolved_condition" for f in fields) and not (
             case.status == "closed" or open_issue_count
-            or meta["source_recheck_required"] or chronology or declaration_conflict or negative_detail_conflicts),
+            or meta["source_recheck_required"] or chronology or declaration_conflict or negative_detail_conflicts or address_issues),
+        "address_conflicts": sorted(set(address_issues)),
         "chronology_conflicts": chronology,
         "background_negative_details_conflicts": negative_detail_conflicts,
         "blockers": sorted(set(blockers)),
