@@ -268,7 +268,7 @@ def test_source_anchored_alias_and_national_id_branch_validation(api):
     org, case, staff = _open_client(api, "expanded-questionnaire-validation")
     schema = client.get(_client_url(case)).json()
     assert schema["template_version"] == TEMPLATE_VERSION
-    assert len(schema["fields"]) == 56
+    assert len(schema["fields"]) == 70
     for path in ("identity.other_family_name", "identity.national_id_number",
                  "identity.national_id_country", "finance.expenses_payer_details"):
         q=next(f for f in schema["fields"] if f["path"]==path)
@@ -339,7 +339,7 @@ def test_official_background_declarations_and_inactive_details(api):
     org, case, staff = _open_client(api, "background-declaration-case")
     schema=client.get(_client_url(case)).json()
     assert schema["template_version"] == TEMPLATE_VERSION
-    assert len(schema["fields"]) == 56
+    assert len(schema["fields"]) == 70
     controls = [
         "background.unauthorized_stay_study_work",
         "background.previous_canadian_application",
@@ -462,5 +462,25 @@ def test_prior_education_questionnaire_months_and_required_details():
     for changes in ({"education.highest_prior_start_month": "2019-13"},
                     {"education.highest_prior_end_month": "2018-06"},
                     {"education.has_postsecondary": "no"}):
+        with pytest.raises(HTTPException):
+            validate_answers({**complete, **changes})
+
+
+def test_contact_intake_conditional_values_and_syntax():
+    from app.study_intake import validate_answers
+    from fastapi import HTTPException
+    import pytest
+    base = {**SYNTHETIC_ANSWERS, "application.has_correspondence_email":"yes",
+            "application.has_primary_phone":"yes", "identity.has_valid_us_pr_card":"no"}
+    with pytest.raises(HTTPException):
+        validate_answers(base)
+    complete = {**base, "application.correspondence_email":"fixture@example.test",
+                "application.primary_phone_number":"+14165550100",
+                "application.primary_phone_region":"canada_us", "application.primary_phone_type":"cellular"}
+    assert validate_answers(complete)["application.correspondence_email"] == "fixture@example.test"
+    for changes in ({"application.correspondence_email":"invalid"},
+                    {"application.primary_phone_number":"bad-number"},
+                    {"application.has_correspondence_email":"no"},
+                    {"identity.has_valid_us_pr_card":"yes"}):
         with pytest.raises(HTTPException):
             validate_answers({**complete, **changes})

@@ -20,6 +20,18 @@ def test_preparation_snapshot_captures_verified_subset_only(api, monkeypatch):
                             sha256="d" * 64, storage_key=uuid4().hex,
                             uploaded_by_sub="test-user-a"))
         values = {
+            "identity.birth_city": "Example City",
+            "identity.birth_country": "Fictionland",
+            "identity.has_valid_us_pr_card": "no",
+            "language.native": "English",
+            "language.communication": "english",
+            "language.has_designated_test": "no",
+            "application.has_correspondence_email": "yes",
+            "application.correspondence_email": "anita@example.test",
+            "application.has_primary_phone": "yes",
+            "application.primary_phone_region": "canada_us",
+            "application.primary_phone_type": "cellular",
+            "application.primary_phone_number": "+14165550100",
             "identity.date_of_birth": "2002-04-21",
             "identity.passport_issue_date": "2021-01-01",
             "identity.passport_expiry_date": "2031-01-01",
@@ -50,6 +62,8 @@ def test_preparation_snapshot_captures_verified_subset_only(api, monkeypatch):
             "history.has_foreign_residences": "no",
         }
         dependent = {
+            "identity.us_pr_card_number",
+            "identity.us_pr_card_expiry_date",
             "education.highest_prior_start_month",
             "education.highest_prior_end_month",
             "education.highest_prior_field",
@@ -70,7 +84,7 @@ def test_preparation_snapshot_captures_verified_subset_only(api, monkeypatch):
         all_paths = {field.canonical_path
                      for section in MANIFESTS["IMM1294"].sections
                      for field in section.fields}
-        assert len(all_paths) == 53
+        assert len(all_paths) == 67
         for field_path in sorted(all_paths - dependent):
             db.add(CaseFact(org_id=UUID(org), case_id=UUID(case),
                             document_id=doc_id, field_path=field_path,
@@ -86,12 +100,12 @@ def test_preparation_snapshot_captures_verified_subset_only(api, monkeypatch):
     assert snapshot.headers["Cache-Control"] == "no-store"
     data = snapshot.json()
     assert data["verified_subset_complete"] is True
-    assert data["manifest_field_count"] == 53
-    assert data["manifest_verified_field_count"] == 34
+    assert data["manifest_field_count"] == 67
+    assert data["manifest_verified_field_count"] == 46
     assert len(data["manifest_sha256"]) == 64
     assert len(data["manifest_coverage_sha256"]) == 64
     assert len(data["manifest_evidence_sha256"]) == 64
-    assert data["manifest_evidence_field_count"] == 34
+    assert data["manifest_evidence_field_count"] == 46
     assert data["official_pdf_autofill_supported"] is False
     created = client.post(root + "/packets", json={
         "expected_sha256": data["snapshot_sha256"],
@@ -101,9 +115,9 @@ def test_preparation_snapshot_captures_verified_subset_only(api, monkeypatch):
     assert created.json()["fields"] == data["fields"]
     assert created.json()["manifest_fields"] == data["manifest_fields"]
     assert created.json()["manifest_sha256"] == data["manifest_sha256"]
-    assert created.json()["manifest_verified_field_count"] == 34
+    assert created.json()["manifest_verified_field_count"] == 46
     assert created.json()["manifest_evidence_sha256"] == data["manifest_evidence_sha256"]
-    assert created.json()["manifest_evidence_field_count"] == 34
+    assert created.json()["manifest_evidence_field_count"] == 46
     assert created.json()["submission_supported"] is False
     listed = client.get(root + "/packets").json()
     assert listed[0]["matches_current_snapshot"] is True
@@ -160,7 +174,7 @@ def test_legacy_six_field_packet_cannot_bypass_current_manifest_gate(api, monkey
     assert preview.status_code==200, preview.text
     data=preview.json()
     assert all(x["status"]=="verified_subset_field" for x in data["fields"])
-    assert data["manifest_field_count"]==53
+    assert data["manifest_field_count"]==67
     assert data["manifest_verified_field_count"]==6
     assert "current_internal_manifest_unresolved" in data["blockers"]
     assert data["manifest_evidence_sha256"] is None
@@ -186,7 +200,7 @@ def test_reviewed_coverage_cannot_bypass_manifest_evidence_resolver(api, monkeyp
         "manifest_version": MANIFESTS["IMM1294"].manifest_version,
         "manifest_sha256": MANIFESTS["IMM1294"].digest,
         "snapshot_sha256": "f" * 64,
-        "internal_preview_field_count": 53,
+        "internal_preview_field_count": 67,
         "verified_preview_field_count": 53,
         "fields": [],
     })

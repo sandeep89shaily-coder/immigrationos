@@ -30,11 +30,11 @@ def test_registry_manifests_track_pinned_revision_and_guided_fields():
         assert manifest.code == code
         assert manifest.entire_form_inventoried is False
         expanded = expand_manifest(manifest, {})
-        assert len(expanded) == 7
+        assert len(expanded) == 8
         assert len(expanded[0]["fields"]) == 6
         assert len(expanded[1]["fields"]) == 8
         assert len(expanded[2]["fields"]) == 10
-        assert manifest.manifest_version.endswith("-v6")
+        assert manifest.manifest_version.endswith("-v7")
         assert all(field["source_url"].startswith("https://www.canada.ca/")
                    and field["source_section"]
                    for field in expanded[1]["fields"])
@@ -102,7 +102,7 @@ def test_expanded_guidance_source_is_immutable_manifest_identity():
         assert all(row.source_url == REGISTRY[code].ircc_source_url
                    for row in manifest.sections[1].fields)
         assert len({field.canonical_path for section in manifest.sections
-                    for field in section.fields}) == 53
+                    for field in section.fields}) == 67
         assert len(manifest.digest) == 64
     with pytest.raises(ValueError):
         FieldDefinition("passport", "Passport", "identity.passport_number",

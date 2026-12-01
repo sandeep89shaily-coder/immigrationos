@@ -9,6 +9,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 import hashlib
 import json
+import re
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -31,7 +32,7 @@ from app.workspace_schemas import FactCreate
 
 
 SOURCE = "https://www.canada.ca/en/immigration-refugees-citizenship/services/application/application-forms-guides/imm1294.html"
-TEMPLATE_VERSION = "study-permit-education-2026-11-30-v7"
+TEMPLATE_VERSION = "study-permit-personal-contact-2026-11-30-v8"
 NOTICE_VERSION = "development-intake-notice-v1"
 NOTICE = (
     "ImmigrationOS is an experimental system for fictitious test cases only. "
@@ -186,6 +187,20 @@ QUESTIONS = (
              "Have you lived in a country or territory other than your citizenship or current residence for more than six months during the previous five years?",
              "Personal history", "choice", choices=("yes", "no", "unsure"),
              source_section="Personal details / Previous countries of residence"),
+    Question("identity.birth_city", "City or town of birth", "Identity", "text", source_section="Personal details / Question 5"),
+    Question("identity.birth_country", "Country or territory of birth", "Identity", "text", source_section="Personal details / Question 5"),
+    Question("identity.has_valid_us_pr_card", "US lawful permanent resident with valid green card", "US permanent residence", "choice", choices=("yes", "no", "unsure"), source_section="US PR Card / Question 1"),
+    Question("identity.us_pr_card_number", "US green card document number", "US permanent residence", "text", required=True, condition_path="identity.has_valid_us_pr_card", condition_value="yes", source_section="US PR Card / Question 2"),
+    Question("identity.us_pr_card_expiry_date", "US green card expiration date", "US permanent residence", "date", required=True, condition_path="identity.has_valid_us_pr_card", condition_value="yes", source_section="US PR Card / Question 3"),
+    Question("language.native", "Native language", "Languages", "text", source_section="Language / Native language"),
+    Question("language.communication", "Preferred official language of communication", "Languages", "choice", choices=("english", "french", "both", "neither", "unsure"), source_section="Language / Language of communication"),
+    Question("language.has_designated_test", "Taken designated English or French language test", "Languages", "choice", choices=("yes", "no", "unsure"), source_section="Language / Designated test"),
+    Question("application.has_correspondence_email", "Use an email for application correspondence", "Correspondence", "choice", choices=("yes", "no", "unsure"), source_section="Contact information / Question 6 (internal applicability)"),
+    Question("application.correspondence_email", "Email for application correspondence (representative if appointed)", "Correspondence", "text", required=True, condition_path="application.has_correspondence_email", condition_value="yes", source_section="Contact information / Question 6"),
+    Question("application.has_primary_phone", "Provide a primary telephone number", "Correspondence", "choice", choices=("yes", "no", "unsure"), source_section="Contact information / Question 3 (internal applicability)"),
+    Question("application.primary_phone_region", "Primary telephone region", "Correspondence", "choice", required=True, condition_path="application.has_primary_phone", condition_value="yes", choices=("canada_us", "other", "unsure"), source_section="Contact information / Question 3"),
+    Question("application.primary_phone_type", "Primary telephone type", "Correspondence", "choice", required=True, condition_path="application.has_primary_phone", condition_value="yes", choices=("residence", "cellular", "business", "unsure"), source_section="Contact information / Question 3"),
+    Question("application.primary_phone_number", "Primary telephone including country code (digits, optional leading +)", "Correspondence", "text", required=True, condition_path="application.has_primary_phone", condition_value="yes", source_section="Contact information / Question 3"),
     Question("planning.filing_location", "Where do you expect to apply?", "Application", "choice",
              choices=("inside_canada", "outside_canada", "unsure")),
 )
@@ -233,6 +248,10 @@ def validate_answers(answers: dict[str, str]) -> dict[str, str]:
                 raise HTTPException(422, "Month must be a valid YYYY-MM") from None
             if parsed.isoformat()[:7] != value:
                 raise HTTPException(422, "Month must be in canonical YYYY-MM format")
+        if path == "application.correspondence_email" and not re.fullmatch(r"[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+", value):
+            raise HTTPException(422, "Invalid correspondence email syntax")
+        if path == "application.primary_phone_number" and not re.fullmatch(r"\+?[0-9]{5,15}", value):
+            raise HTTPException(422, "Use telephone digits with optional leading plus")
         if question.kind == "money":
             try:
                 number = Decimal(value)
