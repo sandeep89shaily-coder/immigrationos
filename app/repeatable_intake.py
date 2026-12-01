@@ -303,3 +303,89 @@ def decide_repeatable(org_id: UUID, case_id: UUID, proposal_id: UUID,
             "created_record_id": str(new_id) if new_id else None,
             "master_claim_created": new_id is not None,
             "verified_evidence": False, "official_form_complete": False}
+
+
+class SupplementalEvidenceLink(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    document_id: UUID
+    expected_record_version: int = Field(ge=1)
+    source_page: int | None = Field(default=None, ge=1, le=10000)
+    source_excerpt: str | None = Field(default=None, max_length=500)
+
+
+@staff_router.post("/master-records/{record_id}/fields/{field_key}/evidence", status_code=201)
+def link_supplemental_evidence(org_id: UUID, case_id: UUID, record_id: UUID, field_key: str,
+                               payload: SupplementalEvidenceLink, response: Response,
+                               db: Session = Depends(get_db),
+                               access: OrgAccess = Depends(get_org_access)):
+    from app.workspace import lock_open_evidence_case, existing_document, insert_fact_with_conflicts
+    from app.workspace_schemas import FactCreate
+    from app.portal_models import PortalSubmission
+    from app.supplemental_disclosure_review import supplemental_fact_path
+    allow(access, REVIEW)
+    response.headers["Cache-Control"] = "no-store"
+    case = lock_open_evidence_case(db, org_id, case_id)
+    row = db.scalar(select(ApplicantSupplementalHistory).where(
+        ApplicantSupplementalHistory.org_id == org_id,
+        ApplicantSupplementalHistory.client_id == case.client_id,
+        ApplicantSupplementalHistory.id == record_id).with_for_update().execution_options(populate_existing=True))
+    if row is None:
+        raise HTTPException(404, "Supplemental record not available")
+    if row.version != payload.expected_record_version:
+        raise HTTPException(409, "Record changed; reload the current version")
+    value = row.details.get(field_key)
+    if field_key not in SUPPLEMENTAL_ADAPTERS[row.kind].model_fields or not isinstance(value, str) or not value.strip():
+        raise HTTPException(404, "Supplemental field not available")
+    doc = existing_document(db, org_id, case_id, payload.document_id)
+    scan = db.scalar(select(PortalSubmission).where(
+        PortalSubmission.org_id == org_id, PortalSubmission.case_id == case_id,
+        PortalSubmission.document_id == doc.id,
+        PortalSubmission.scan_status == "cleared").with_for_update())
+    if scan is None:
+        raise HTTPException(409, "Source requires explicit malware clearance")
+    fact = insert_fact_with_conflicts(db, access, case_id, FactCreate(
+        field_path=supplemental_fact_path(row, field_key), value=value,
+        document_id=doc.id, source_page=payload.source_page, source_excerpt=payload.source_excerpt))
+    record_event(db, access, "supplemental.evidence_linked", "case", case_id,
+                 {"record_id":str(row.id), "record_version":row.version,
+                  "field_key":field_key, "fact_id":str(fact.id)})
+    db.commit()
+    return {"fact_id":str(fact.id), "field_path":fact.field_path,
+            "review_status":"pending", "automatic_verification":False}
+
+
+class SupplementalCorrection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_record_version: int = Field(ge=1)
+    details: dict = Field(min_length=2, max_length=12)
+
+
+@staff_router.put("/master-records/{record_id}")
+def correct_supplemental_record(org_id: UUID, case_id: UUID, record_id: UUID,
+                                payload: SupplementalCorrection, response: Response,
+                                db: Session = Depends(get_db),
+                                access: OrgAccess = Depends(get_org_access)):
+    from app.workspace import lock_open_evidence_case
+    allow(access, REVIEW)
+    response.headers["Cache-Control"] = "no-store"
+    case = lock_open_evidence_case(db, org_id, case_id)
+    row = db.scalar(select(ApplicantSupplementalHistory).where(
+        ApplicantSupplementalHistory.org_id == org_id,
+        ApplicantSupplementalHistory.client_id == case.client_id,
+        ApplicantSupplementalHistory.id == record_id).with_for_update().execution_options(populate_existing=True))
+    if row is None:
+        raise HTTPException(404, "Supplemental record not available")
+    if row.version != payload.expected_record_version:
+        raise HTTPException(409, "Record changed; reload the current version")
+    details = normalized(row.kind, payload.details)
+    if details == row.details:
+        raise HTTPException(422, "No record change")
+    row.details = details
+    row.version += 1
+    row.updated_by_sub = access.principal.sub
+    record_event(db, access, "supplemental.record_corrected", "case", case_id,
+                 {"record_id":str(row.id), "record_version":row.version,
+                  "kind":row.kind})
+    db.commit()
+    return {"id":str(row.id), "version":row.version, "kind":row.kind,
+            "details":row.details, "verified_evidence":False}
