@@ -272,7 +272,7 @@ async function applicantAction(action){
 
 const applicantHistoryFields={
  address:[['line1','Street address'],['line2','Line 2'],['city','City'],['region','Province / region'],['country','Country'],['postal_code','Postal code']],
- education:[['institution','Institution'],['country','Country'],['program','Program'],['credential','Credential']],
+ education:[['institution','Institution'],['country','Country'],['program','Program'],['credential','Credential'],['field_of_study','Field of study'],['city','City'],['region','Province/state']],
  employment:[['employer','Employer'],['position','Position'],['country','Country'],['city','City'],['employment_status','Status']],
  travel:[['destination_country','Destination country'],['purpose','Purpose'],['origin_country','Origin country']]
 };

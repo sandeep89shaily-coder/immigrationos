@@ -182,6 +182,20 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
         verify(fact["fact_id"])
     for key, value in employment.items():
         add(f"history.employment.r_{UUID(employment_row['id']).hex}.{key}", value)
+    if context == "inside_canada":
+        education = {
+            "start_date": "2019-09-01", "end_date": "2023-06-30",
+            "institution": study["education.highest_prior_institution"],
+            "country": study["education.highest_prior_country"],
+            "program": "Fictional Bachelor of Engineering",
+            "field_of_study": study["education.highest_prior_field"],
+            "city": study["education.highest_prior_city"],
+            "region": study["education.highest_prior_province"],
+        }
+        education_row = ok(client.post(history_root + "/education",
+                                       json={"details": education}), 201)
+        for key, value in education.items():
+            add(f"history.education.r_{UUID(education_row['id']).hex}.{key}", value)
     reviews = ok(client.get(root + "/repeat-collection-review"))["collections"]
     for row in reviews:
         add(row["review_fact_path"], row["collection_sha256"])
@@ -189,8 +203,16 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
                ok(client.get(root + "/repeat-collection-review"))["collections"])
 
     prep = root + "/form-preparation"
+    if context == "inside_canada":
+        education_review = ok(client.get(prep + "/preview"))["education_reconciliation"]
+        assert "highest_prior_education_selection_unverified" in education_review["blockers"]
+        choice = next(x for x in education_review["choices"] if x["record_id"] == education_row["id"])
+        add(education_review["selection_fact_path"], choice["value"])
     study_preview = ok(client.get(prep + "/preview"))
     assert study_preview["verified_subset_complete"], study_preview["blockers"]
+    if context == "inside_canada":
+        assert study_preview["education_reconciliation"]["reviewed_internal_selection"]
+        assert study_preview["education_reconciliation"]["selected_record_id"] == education_row["id"]
     assert study_preview["manifest_field_count"] == 53
     assert study_preview["manifest_verified_field_count"] == (35 if context == "outside_canada" else 42)
     prior_education = next(f for f in study_preview["manifest_fields"] if f["canonical_path"] == "education.highest_prior_start_month")

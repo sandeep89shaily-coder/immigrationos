@@ -100,8 +100,8 @@ async function renderAudit(){const events=await api(q()+'/audit');const rows=eve
 function keyValue(label,value){return `<div class="item-row"><div style="flex:1"><div class="meta">${h(label)}</div><div class="item-title">${h(value||'—')}</div></div></div>`}
 function gateWidget(r){return `<div class="gate ${r.review_gate==='operational_checks_clear'?'clear':''}"><strong>${r.review_gate==='operational_checks_clear'?'✓ Operational checks clear':'⚠ Professional review required'}</strong><div class="small" style="margin-top:6px">This is NOT an eligibility or government submission decision.</div>${r.reasons.length?`<ul>${r.reasons.map(x=>`<li>${h(x)}</li>`).join('')}</ul>`:''}</div>`}
 function collectionFactKind(path){
- const m=/^(repeat_collection\.(family|employment)|(family|history\.employment)\.r_[a-f0-9]{32}\.[a-z][a-z0-9_]*)$/.exec(path);
- return m?(m[2]||(m[3]==='family'?'family':'employment')):null;
+ const m=/^(repeat_collection\.(family|employment|education|education_selection)|(family|history\.employment|history\.education)\.r_[a-f0-9]{32}\.[a-z][a-z0-9_]*)$/.exec(path);
+ return m?(m[2]||(m[3]==='family'?'family':m[3].split('.')[1])):null;
 }
 function collectionFactControls(f){
  if(f.review_status!=='verified'||!collectionFactKind(f.field_path)||

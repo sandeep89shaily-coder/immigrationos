@@ -90,7 +90,7 @@ async function renderPackage(){
  if(prep.blockers.length)body+='<p class="warning-text">Blocked: '+prep.blockers.map(x=>h(x.replaceAll('_',' '))).join(', ')+'</p>';
  body+=btn('Capture verified internal preparation packet','pkg:capture-preparation','smallbtn'+(prep.verified_subset_complete?'':' muted'));
 
- body+='<h3>Family and employment evidence review</h3>';
+ body+='<h3>Family, employment and education evidence review</h3>';
  body+='<p class="meta">Internal collection checks only. An empty or unreviewed collection does not establish completeness.</p>';
  const canReview=['owner','admin','consultant'].includes(S.orgs.find(o=>o.id===S.org)?.role);
  const collections=canReview? (await api(q()+'/cases/'+encodeURIComponent(S.caseId)+'/repeat-collection-review')).collections : (prep.repeat_collection_reviews||[]);
@@ -116,6 +116,15 @@ async function renderPackage(){
      chip(current?'current':'review_required')+'</div>';
  }
  body+='<p class="meta">A current internal snapshot is not an official completed form. Outdated packets must not be reused.</p>';
+ const education=prep.education_reconciliation;
+ S.activeEducationSelection=education||null;
+ if(education?.selection_required){
+   body+='<h3>Highest prior education reconciliation</h3><p class="meta">Select the professionally reviewed record; the software does not rank credentials or establish legal eligibility.</p>';
+   body+='<p>'+chip(education.reviewed_internal_selection?'reviewed':'review_required')+'</p>';
+   if(education.blockers.length)body+='<p class="warning-text">'+education.blockers.map(x=>h(x.replaceAll('_',' '))).join(' · ')+'</p>';
+   if(education.mismatched_field_paths.length)body+='<p class="meta">Compare: '+education.mismatched_field_paths.map(h).join(', ')+'</p>';
+   if(canReview&&education.choices.length&&!education.reviewed_internal_selection)body+=btn('Record highest education selection','pkg:education-selection','smallbtn');
+ }
  if(gate){
    const current=gate.current;
    body+='<h3>Internal package review checkpoint</h3><p class="meta">A checkpoint binds the recorded reviewed subset, not a complete application or filing approval.</p>';
@@ -197,6 +206,7 @@ function pkgReview(copyId){
 async function pkgAction(action){
  if(action==='pkg:create')return pkgCreate();
  if(action==='pkg:capture-preparation')return pkgCapturePreparation();
+ if(action==='pkg:education-selection')return pkgEducationSelection();
  if(action==='pkg:capture-checkpoint')return pkgCaptureCheckpoint();
  if(action.startsWith('pkg:collection-proof:'))return pkgCollectionProof(action.split(':')[2]);
  if(action==='pkg:capture-imm5476')return pkgCaptureImm5476();
@@ -313,4 +323,23 @@ async function pkgCaptureCheckpoint(){
    independently_reviewed_current_sources:true
  }});
  await render();toast('Internal package review checkpoint saved; submission remains disabled');
+}
+
+function pkgEducationSelection(){
+ const review=S.activeEducationSelection, caseId=S.caseId, orgRoot=q();
+ if(!review?.choices.length)return toast('Refresh the education reconciliation.');
+ const docs=S.data.docs||[];
+ if(!docs.length)return toast('Upload a fictional selection review document first.');
+ modal('<h2>Record education selection evidence</h2><p>Inspect the education collection and documentary evidence before selecting the record. This is a pending fact, not verification.</p><form>'+
+   selectField('selection','Reviewed education choice',review.choices.map(x=>[x.value,x.label]))+
+   selectField('document_id','Supporting document',docs.map(x=>[x.id,x.filename]))+
+   '<label><input type="checkbox" name="confirmed" required> I reviewed the current education records and selection evidence.</label>'+
+   actions('Record pending selection')+'</form>',async form=>{
+     if(!form.querySelector('[name=confirmed]').checked)throw new Error('Confirmation required');
+     if(S.caseId!==caseId||q()!==orgRoot)throw new Error('Case changed; reopen review');
+     const root=orgRoot+'/cases/'+encodeURIComponent(caseId), data=values(form);
+     const latest=(await api(root+'/form-preparation/preview')).education_reconciliation;
+     if(latest?.collection_sha256!==review.collection_sha256||!latest.choices.some(x=>x.value===data.selection))throw new Error('Education selection changed; reload review');
+     await api(root+'/facts',{method:'POST',body:{field_path:review.selection_fact_path,value:data.selection,document_id:data.document_id}});
+   });
 }
