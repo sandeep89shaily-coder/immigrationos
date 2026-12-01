@@ -37,15 +37,15 @@ def test_empty_case_preview_reports_financing_gaps_and_never_exports(api):
     assert result.status_code == 200, result.text
     assert result.headers["cache-control"] == "no-store"
     data = result.json()
-    assert data["internal_preview_field_count"] == 88
+    assert data["internal_preview_field_count"] == 99
     assert data["verified_preview_field_count"] == 0
-    assert data["missing_preview_field_count"] == 51
-    assert data["guided_source_field_count"] == 82
+    assert data["missing_preview_field_count"] == 56
+    assert data["guided_source_field_count"] == 93
     assert data["entire_official_form_complete"] is False
     assert data["pdf_export_available"] is False
     assert data["submission_supported"] is False
     assert all(field["value"] is None for field in data["fields"])
-    assert sum(row["status"] == "unresolved_condition" for row in data["fields"]) == 37
+    assert sum(row["status"] == "unresolved_condition" for row in data["fields"]) == 43
 
 
 @pytest.mark.parametrize(("code", "context"), [
@@ -447,3 +447,22 @@ def test_health_details_only_visible_after_verified_affirmative_declaration(api,
     data, field = report()
     assert field["status"] == "unresolved_condition"
     assert not data["verified_internal_subset"]
+
+
+def test_restoration_dates_are_hidden_but_live_evidence_blocks_review(api, monkeypatch):
+    client, _, _ = api
+    org, case, _ = make_case(api, "restoration-evidence")
+    values = {"immigration.current_country":"Canada","immigration.current_status":"other",
+              "immigration.current_status_other":"Out of status, restoration",
+              "immigration.current_status_dates_applicable":"no",
+              "immigration.current_status_from":"2024-01-01"}
+    scans = {add_fact(api, org, case, path, value):"cleared" for path,value in values.items()}
+    monkeypatch.setattr(coverage, "scan_status_by_document", lambda *args: scans)
+    result = client.get(endpoint(org,case,"IMM5709","inside_canada")).json()
+    assert "civil_status_evidence_conflict" in result["blockers"]
+    assert "inactive_civil_status_evidence" in result["civil_status_conflicts"]
+    row = next(f for f in result["fields"] if f["canonical_path"] == "immigration.current_status_from")
+    assert row["status"] == "inactive_condition"
+    assert row["value"] is None and not row["document_ids"]
+    assert not result["verified_internal_subset"]
+    assert not result["submission_supported"]

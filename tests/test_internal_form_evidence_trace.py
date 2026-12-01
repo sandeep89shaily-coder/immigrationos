@@ -21,7 +21,7 @@ def test_uninitialized_case_and_case_access_are_fail_closed(api):
     assert response.headers["cache-control"] == "no-store"
     data = response.json()
     assert data["form_code"] == "IMM1294"
-    assert data["counts"]["mapped_field_count"] == 88
+    assert data["counts"]["mapped_field_count"] == 99
     assert data["counts"]["unmapped_questionnaire_fields"] == 4
     assert data["counts"]["mapped_fields_with_reviewed_document_evidence"] == 0
     assert data["counts"]["unmapped_repeatable_history_fields"] == 0
