@@ -484,3 +484,34 @@ def test_contact_intake_conditional_values_and_syntax():
                     {"identity.has_valid_us_pr_card":"yes"}):
         with pytest.raises(HTTPException):
             validate_answers({**complete, **changes})
+
+
+def test_health_declarations_independent_followups_and_noncacheable_review(api):
+    client, who, factory = api
+    org, case, staff = _open_client(api, "health-fixture")
+    base = {**SYNTHETIC_ANSWERS, "background.tb_history_or_contact": "yes",
+            "background.health_services_beyond_medication": "yes"}
+    assert client.get(_client_url(case)).headers["Cache-Control"] == "no-store"
+    assert _submit(client, case, fields=base).status_code == 422
+    one = {**base, "background.tb_history_or_contact_details": "Fictional TB follow-up only"}
+    assert _submit(client, case, fields=one).status_code == 422
+    both = {**one, "background.health_services_beyond_medication_details": "Fictional services follow-up only"}
+    assert _submit(client, case, fields={**both, "background.tb_history_or_contact":"no"}).status_code == 422
+    saved = _submit(client, case, fields=both)
+    assert saved.status_code == 201, saved.text
+    assert saved.headers["Cache-Control"] == "no-store"
+    assert "Fictional TB follow-up only" not in saved.text
+    who["sub"] = staff
+    review = client.get(_staff_url(org, case))
+    assert review.status_code == 200, review.text
+    assert review.headers["Cache-Control"] == "no-store"
+    assert "Fictional TB follow-up only" in review.text
+    decision = client.post(_staff_url(org, case) + f"/{saved.json()['id']}/answers/background.tb_history_or_contact_details/decide",
+                           json={"decision":"accept"})
+    assert decision.status_code == 201, decision.text
+    assert decision.headers["Cache-Control"] == "no-store"
+    assert decision.json()["fact_status"] == "pending"
+    with factory() as db:
+        events = db.scalars(select(AuditEvent).where(AuditEvent.org_id == UUID(org))).all()
+        assert all("Fictional TB follow-up only" not in str(e.details) for e in events)
+        assert all("Fictional services follow-up only" not in str(e.details) for e in events)
