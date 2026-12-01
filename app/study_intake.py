@@ -32,7 +32,7 @@ from app.workspace_schemas import FactCreate
 
 
 SOURCE = "https://www.canada.ca/en/immigration-refugees-citizenship/services/application/application-forms-guides/imm1294.html"
-TEMPLATE_VERSION = "study-permit-address-2026-11-30-v9"
+TEMPLATE_VERSION = "study-permit-health-2026-11-30-v10"
 NOTICE_VERSION = "development-intake-notice-v1"
 NOTICE = (
     "ImmigrationOS is an experimental system for fictitious test cases only. "
@@ -218,6 +218,10 @@ QUESTIONS = (
     Question("application.residential.country", "Residential country or territory", "Addresses", "text", required=True, condition_path="application.residential_same_as_mailing", condition_value="no", source_section="Contact information / Question 2"),
     Question("application.residential.region", "Residential province or state (not_applicable if none)", "Addresses", "text", required=True, condition_path="application.residential_same_as_mailing", condition_value="no", source_section="Contact information / Question 2"),
     Question("application.residential.postal_code", "Residential postal or ZIP code (not_applicable if none)", "Addresses", "text", required=True, condition_path="application.residential_same_as_mailing", condition_value="no", source_section="Contact information / Question 2"),
+    Question("background.tb_history_or_contact", "Applicant or family pulmonary tuberculosis history, or close TB contact within the last two years", "Health declarations (fictional only)", "choice", choices=("yes", "no", "unsure"), source_section="Background information / Question 1a"),
+    Question("background.tb_history_or_contact_details", "TB declaration details and affected family member name, if applicable", "Health declarations (fictional only)", "text", required=True, condition_path="background.tb_history_or_contact", condition_value="yes", source_section="Background information / Question 1c (internal separate follow-up)"),
+    Question("background.health_services_beyond_medication", "Physical or mental condition requiring health or social services beyond medication during Canadian stay", "Health declarations (fictional only)", "choice", choices=("yes", "no", "unsure"), source_section="Background information / Question 1b"),
+    Question("background.health_services_beyond_medication_details", "Details of health or social services declaration", "Health declarations (fictional only)", "text", required=True, condition_path="background.health_services_beyond_medication", condition_value="yes", source_section="Background information / Question 1c (internal separate follow-up)"),
     Question("planning.filing_location", "Where do you expect to apply?", "Application", "choice",
              choices=("inside_canada", "outside_canada", "unsure")),
 )
