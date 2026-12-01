@@ -295,6 +295,28 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
             "inspected_original_document": True}), 201)
     gate = ok(client.get(gate_url))["current"]
     assert gate["internal_checkpoint_ready"], gate["blockers"]
+    # A different verified correspondence email must not silently redirect
+    # communications when the representative form has been selected.
+    from app.models import CaseFact
+    with api[2]() as db:
+        f = db.query(CaseFact).filter(CaseFact.case_id == UUID(case),
+            CaseFact.field_path == "application.correspondence_email",
+            CaseFact.review_status == "verified").one()
+        original_email = f.value
+        f.value = "wrong-destination@example.test"
+        db.commit()
+    conflict = ok(client.get(gate_url))["current"]
+    assert "representative_correspondence_email_unresolved" in conflict["blockers"]
+    assert not conflict["internal_checkpoint_ready"]
+    with api[2]() as db:
+        f = db.query(CaseFact).filter(CaseFact.case_id == UUID(case),
+            CaseFact.field_path == "application.correspondence_email",
+            CaseFact.review_status == "verified").one()
+        f.value = original_email
+        db.commit()
+    gate = ok(client.get(gate_url))["current"]
+    assert gate["internal_checkpoint_ready"], gate["blockers"]
+
     assert gate["submission_supported"] is False
     saved = ok(checkpoint(gate["snapshot_sha256"]), 201)
     assert saved["is_current"] and not saved["submission_supported"]
