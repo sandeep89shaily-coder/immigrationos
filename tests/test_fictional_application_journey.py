@@ -46,6 +46,18 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
                      if c["id"] == case)
 
     study = {
+        "identity.birth_city": "Example City",
+        "identity.birth_country": "Fictionland",
+        "identity.has_valid_us_pr_card": "no",
+        "language.native": "English",
+        "language.communication": "english",
+        "language.has_designated_test": "no",
+        "application.has_correspondence_email": "yes",
+        "application.correspondence_email": "anita@example.test",
+        "application.has_primary_phone": "yes",
+        "application.primary_phone_region": "canada_us",
+        "application.primary_phone_type": "cellular",
+        "application.primary_phone_number": "+14165550100",
         "identity.given_name": FICTIONAL_VALUES["applicant_given"],
         "identity.family_name": FICTIONAL_VALUES["applicant_family"],
         "identity.date_of_birth": FICTIONAL_VALUES["applicant_dob"],
@@ -81,7 +93,11 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
         "history.has_previous_relationships": "no",
         "history.has_foreign_residences": "no",
     }
+    study["application.correspondence_email"] = FICTIONAL_VALUES["representative_email"]
     if context == "outside_canada":
+        study.update({"identity.has_valid_us_pr_card": "yes",
+                      "identity.us_pr_card_number": "FICTIONAL-CARD",
+                      "identity.us_pr_card_expiry_date": "2031-01-01"})
         study["finance.expenses_payer_details"] = "Fictional scholarship sponsor"
     if context == "inside_canada":
         study["education.has_postsecondary"] = "yes"
@@ -213,8 +229,8 @@ def test_fictional_study_journey(api, monkeypatch, tmp_path, context, code):
     if context == "inside_canada":
         assert study_preview["education_reconciliation"]["reviewed_internal_selection"]
         assert study_preview["education_reconciliation"]["selected_record_id"] == education_row["id"]
-    assert study_preview["manifest_field_count"] == 53
-    assert study_preview["manifest_verified_field_count"] == (35 if context == "outside_canada" else 42)
+    assert study_preview["manifest_field_count"] == 67
+    assert study_preview["manifest_verified_field_count"] == (49 if context == "outside_canada" else 54)
     prior_education = next(f for f in study_preview["manifest_fields"] if f["canonical_path"] == "education.highest_prior_start_month")
     assert prior_education["condition_state"] == ("active" if context == "inside_canada" else "inactive")
     previous = next(f for f in study_preview["manifest_fields"] if f["canonical_path"] == "background.previous_canadian_application_details")
