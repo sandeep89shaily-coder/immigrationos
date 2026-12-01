@@ -366,11 +366,24 @@ def guided_subset_manifest(source: ObservedForm) -> FormManifest:
         FieldDefinition("services_declaration", "Physical or mental condition requiring health or social services beyond medication during Canadian stay", "background.health_services_beyond_medication", source_url=source.ircc_source_url, source_section="Background information / Question 1b"),
         FieldDefinition("services_details", "Details of health or social services declaration", "background.health_services_beyond_medication_details", condition=Condition("background.health_services_beyond_medication", "equals", "yes"), source_url=source.ircc_source_url, source_section="Background information / Question 1c (internal separate follow-up)"),
     ))
+    civil = SectionDefinition("ircc_civil_status", "Current marital and immigration status", (
+        FieldDefinition("civil_status", "Current marital status", "identity.marital_status", source_url=source.ircc_source_url, source_section="Personal details / Question " + ("10" if source.code == "IMM1294" else "9")),
+        FieldDefinition("partner_flag", "Current spouse or common-law details applicable (reviewed)", "identity.current_partner_details_applicable", source_url=source.ircc_source_url, source_section="Personal details / Question " + ("10" if source.code == "IMM1294" else "9") + " (internal applicability)"),
+        FieldDefinition("partner_date", "Current marriage or common-law start date", "identity.current_partner_start_date", condition=Condition("identity.current_partner_details_applicable", "equals", "yes"), source_url=source.ircc_source_url, source_section="Personal details / Question " + ("10" if source.code == "IMM1294" else "9")),
+        FieldDefinition("partner_family", "Current spouse or partner family name", "identity.current_partner_family_name", condition=Condition("identity.current_partner_details_applicable", "equals", "yes"), source_url=source.ircc_source_url, source_section="Personal details / Question " + ("10" if source.code == "IMM1294" else "9")),
+        FieldDefinition("partner_given", "Current spouse or partner given names", "identity.current_partner_given_name", condition=Condition("identity.current_partner_details_applicable", "equals", "yes"), source_url=source.ircc_source_url, source_section="Personal details / Question " + ("10" if source.code == "IMM1294" else "9")),
+        FieldDefinition("residence_country", "Current country or territory of residence", "immigration.current_country", source_url=source.ircc_source_url, source_section="Personal details / Question " + "7"),
+        FieldDefinition("residence_status", "Current immigration status in country of residence", "immigration.current_status", source_url=source.ircc_source_url, source_section="Personal details / Question " + "7"),
+        FieldDefinition("status_other", "Other status details", "immigration.current_status_other", condition=Condition("immigration.current_status", "equals", "other"), source_url=source.ircc_source_url, source_section="Personal details / Question " + "7"),
+        FieldDefinition("dates_flag", "Current status or residence dates applicable (reviewed)", "immigration.current_status_dates_applicable", source_url=source.ircc_source_url, source_section="Personal details / Question " + "7" + " (internal applicability)"),
+        FieldDefinition("status_from", "Current status or residence start date", "immigration.current_status_from", condition=Condition("immigration.current_status_dates_applicable", "equals", "yes"), source_url=source.ircc_source_url, source_section="Personal details / Question " + "7"),
+        FieldDefinition("status_to", "Current status or residence end date", "immigration.current_status_to", condition=Condition("immigration.current_status_dates_applicable", "equals", "yes"), source_url=source.ircc_source_url, source_section="Personal details / Question " + "7"),
+    ))
     return FormManifest(
         code=source.code, form_revision=source.revision_label,
-        manifest_version="ircc-guidance-health-subset-2026-11-30-v9",
+        manifest_version="ircc-guidance-civil-status-subset-2026-11-30-v10",
         filing_context=source.filing_context,
-        sections=(*observed.sections, guided, extra, finance, background, intended, prior, personal, addresses, health))
+        sections=(*observed.sections, guided, extra, finance, background, intended, prior, personal, addresses, health, civil))
 
 
 MANIFESTS: dict[str, FormManifest] = {
