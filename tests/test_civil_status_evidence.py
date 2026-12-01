@@ -52,6 +52,8 @@ def test_questionnaire_married_and_restoration_branches():
                    "immigration.current_country":"Canada","immigration.current_status":"other",
                    "immigration.current_status_other":RESTORATION_TEXT,
                    "immigration.current_status_dates_applicable":"no"}
+    from tests.test_entry_relationship_evidence import ENTRY
+    restoration.update(ENTRY)
     assert validate_answers(restoration)["immigration.current_status_other"] == RESTORATION_TEXT
     with pytest.raises(HTTPException):
         validate_answers({**restoration,"immigration.current_status_from":"2024-01-01"})
