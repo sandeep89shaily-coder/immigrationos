@@ -22,6 +22,7 @@ async function renderApplicantCase(clientId){
  S.applicantClientId=clientId;
  S.applicantMaster=master;
  S.applicantHistories=histories.records;
+ S.applicantSupplemental=supplemental.records;
  let html='<div class="panel-body"><div class="warning-text">Development-only fictional data. Profile entries are not evidence verified and cannot be used as official IRCC form PDFs.</div>';
  const identity=master.profile?.identity||{};
  html+='<h3>Reusable applicant identity</h3>';
@@ -61,7 +62,7 @@ async function renderApplicantCase(clientId){
      const summary=Object.entries(entry.details).map(([key,value])=>
        h(key.replaceAll('_',' '))+': '+h(value)).join(' · ');
      html+='<div class="item-row"><div style="flex:1"><div class="meta">'+summary+
-       '</div><div class="meta">Unverified version '+h(entry.version)+'</div></div></div>';
+       '</div><div class="meta">Unverified version '+h(entry.version)+'</div></div>'+btn('Link evidence','applicant:supplemental-evidence:'+entry.id,'smallbtn')+'</div>';
    }
  }
  html+='<h3>History timeline questions</h3>';
@@ -166,6 +167,11 @@ async function applicantAction(action){
    const person=S.applicantMaster?.family.find(row=>row.id===id);
    if(!person)return toast('Refresh the profile before editing');
    return applicantFamily(person);
+ }
+ if(action.startsWith('applicant:supplemental-evidence:')){
+   const existing=S.applicantSupplemental?.find(row=>row.id===action.split(':')[2]);
+   if(!existing)return toast('Reload this profile');
+   return applicantSupplementalEvidence(existing);
  }
  if(action.startsWith('applicant:history-add:'))return applicantHistoryEditor(action.split(':')[2],null);
  if(action.startsWith('applicant:history-evidence:')){
@@ -332,4 +338,22 @@ function applicantHistoryEvidence(record){
       '/evidence',{method:'POST',body});
    toast('Pending fact created: review it in Evidence.');
  });
+}
+
+
+function applicantSupplementalEvidence(record){
+ const docs=S.data.docs||[], root=q(), caseId=S.caseId;
+ if(!docs.length)return toast('Upload a fictional supporting document first.');
+ const fields=Object.entries(record.details).filter(([key,value])=>typeof value==='string'&&value.length);
+ modal('<h2>Link supplemental evidence</h2><p>Record a pending fact for this exact record version. Separate professional review is required.</p><form>'+
+   selectField('field_key','Record field',fields.map(([key,value])=>[key,key.replaceAll('_',' ')+': '+value]))+
+   selectField('document_id','Supporting case document',docs.map(d=>[d.id,d.filename]))+
+   actions('Create pending fact')+'</form>',async form=>{
+     if(q()!==root||S.caseId!==caseId)throw new Error('Case changed; reload the profile');
+     const data=values(form);
+     await api(root+'/cases/'+encodeURIComponent(caseId)+'/repeatables/master-records/'+encodeURIComponent(record.id)+
+       '/fields/'+encodeURIComponent(data.field_key)+'/evidence',{method:'POST',body:{
+         document_id:data.document_id,expected_record_version:record.version}});
+     toast('Pending fact created: review it in Evidence.');
+   });
 }
