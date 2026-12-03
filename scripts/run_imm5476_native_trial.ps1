@@ -69,6 +69,18 @@ $readback = Join-Path $folder "independent-readback.json"
 if (Test-Path -LiteralPath $filled) {
     throw "Refusing to overwrite existing trial output"
 }
+# Check local prerequisites *before* starting the vendor engine. Keep the
+# original PDF untouched and produce a clear, actionable diagnostic.
+if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
+    throw "DOTNET_SDK_MISSING: Install the .NET 8 SDK from dotnet.microsoft.com."
+}
+if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+    throw "PYTHON_MISSING: Install Python 3.12 and enable python on PATH."
+}
+python -c "import pypdf; assert int(pypdf.__version__.split('.')[0]) == 6"
+if ($LASTEXITCODE -ne 0) {
+    throw "PYPDF_MISSING_OR_UNSUPPORTED: Run python -m pip install 'pypdf>=6,<7' and retry."
+}
 Write-Host "Exact official IMM5476 source checksum confirmed."
 Write-Host "Building Aspose .NET trial; original PDF will not be overwritten."
 dotnet restore $project
