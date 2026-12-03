@@ -304,7 +304,7 @@ def supersede_collection_fact(org_id: UUID, case_id: UUID, fact_id: UUID,
         raise HTTPException(404, "Fact not found")
     path = old.field_path
     if not re.fullmatch(
-        r"(?:repeat_collection\.(?:family|employment|education|education_selection)|(?:family|history\.(?:employment|education))\.r_[a-f0-9]{32}\.[a-z][a-z0-9_]*)", path
+        r"(?:repeat_collection\.(?:family|employment|education|education_selection|previous_relationship|foreign_residence|previous_relationship_selection)|(?:family|history\.(?:employment|education)|supplemental\.(?:previous_relationship|foreign_residence))\.r_[a-f0-9]{32}\.[a-z][a-z0-9_]*)", path
     ):
         raise HTTPException(422, "Only supported collection evidence is eligible")
     live = db.scalars(select(CaseFact).where(
@@ -357,7 +357,8 @@ def retire_absent_collection_field(org_id: UUID, case_id: UUID, fact_id: UUID,
     """Retire evidence only for an absent master-record field, retaining audit."""
     from app.applicant_models import FamilyMember
     from app.applicant_history_models import ApplicantHistory
-    from app.collection_review import FAMILY_FIELDS, case_collection_reviews
+    from app.applicant_supplemental_history_models import ApplicantSupplementalHistory
+    from app.collection_review import FAMILY_FIELDS, SUPPLEMENTAL_KINDS, case_collection_reviews
     from app.imm5476_case_preview import scan_status_by_document
     allow(access, REVIEW_ROLES)
     case = lock_open_evidence_case(db, org_id, case_id)
@@ -365,13 +366,14 @@ def retire_absent_collection_field(org_id: UUID, case_id: UUID, fact_id: UUID,
         CaseFact.org_id == org_id, CaseFact.case_id == case_id, CaseFact.id == fact_id))
     if fact is None:
         raise HTTPException(404, "Fact not found")
-    match = re.fullmatch(r"(family|history\.employment|history\.education)\.r_([a-f0-9]{32})\.([a-z][a-z0-9_]*)",
+    match = re.fullmatch(r"(family|history\.employment|history\.education|supplemental\.previous_relationship|supplemental\.foreign_residence)\.r_([a-f0-9]{32})\.([a-z][a-z0-9_]*)",
                          fact.field_path)
     if match is None:
         raise HTTPException(422, "Only stable collection record fields can be retired")
     kind = "family" if match[1] == "family" else match[1].split(".")[1]
     rid, key = UUID(hex=match[2]), match[3]
-    model = FamilyMember if kind == "family" else ApplicantHistory
+    model = (FamilyMember if kind == "family" else
+             ApplicantSupplementalHistory if kind in SUPPLEMENTAL_KINDS else ApplicantHistory)
     query = select(model).where(model.org_id == org_id,
                                model.client_id == case.client_id, model.id == rid)
     if kind != "family":
@@ -388,6 +390,11 @@ def retire_absent_collection_field(org_id: UUID, case_id: UUID, fact_id: UUID,
         "field_of_study", "city", "region"
     }:
         raise HTTPException(422, "Unknown education field")
+    if kind in SUPPLEMENTAL_KINDS:
+        allowed = ({"relationship_type", "family_name", "given_name", "date_of_birth", "start_date", "end_date"}
+                   if kind == "previous_relationship" else {"country", "status", "status_other", "start_date", "end_date"})
+        if key not in allowed:
+            raise HTTPException(422, "Unknown supplemental history field")
     if row is not None:
         value = getattr(row, key) if kind == "family" else row.details.get(key)
         if value is not None:
