@@ -24,23 +24,23 @@ if ([string]::IsNullOrWhiteSpace($OfficialBlank)) {
         (Join-Path $HOME "OneDrive\Desktop"),
         (Join-Path $HOME "OneDrive\Documents")
     )
-    $matches = @()
+    $verifiedPaths = @()
     foreach ($folder in $folders) {
         if (-not (Test-Path -LiteralPath $folder -PathType Container)) { continue }
         foreach ($item in @(Get-ChildItem -LiteralPath $folder -Filter "imm5476*.pdf" -File -Recurse -ErrorAction SilentlyContinue)) {
             if ($item.Length -gt 12582912) { continue }
             $candidateSha = (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($candidateSha -eq $expected) { $matches += $item.FullName }
+            if ($candidateSha -eq $expected) { $verifiedPaths += $item.FullName }
         }
     }
-    $matches = @($matches | Sort-Object -Unique)
-    if ($matches.Count -eq 0) {
+    $verifiedPaths = @($verifiedPaths | Sort-Object -Unique)
+    if ($verifiedPaths.Count -eq 0) {
         throw "IRCC_OFFICIAL_BLANK_MISSING: No checksum-matched IMM 5476 found in Downloads/Desktop/Documents or OneDrive. Run with -OfficialBlank followed by the exact PDF path."
     }
-    if ($matches.Count -gt 1) {
+    if ($verifiedPaths.Count -gt 1) {
         throw "MULTIPLE_VERIFIED_OFFICIAL_BLANKS: Supply -OfficialBlank with the exact path to select the intended file."
     }
-    $OfficialBlank = $matches[0]
+    $OfficialBlank = $verifiedPaths[0]
     Write-Host "Found exact checksum-matched IMM 5476 blank: $OfficialBlank"
 }
 if (-not (Test-Path -LiteralPath $OfficialBlank -PathType Leaf)) {
