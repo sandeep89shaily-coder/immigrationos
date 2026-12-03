@@ -3,8 +3,7 @@
 # Example:
 #   .\scripts\run_imm5476_native_trial.ps1 -OfficialBlank C:\IRCC\imm5476e.pdf
 param(
-    [Parameter(Mandatory = $true)]
-    [string]$OfficialBlank,
+    [string]$OfficialBlank = "",
     [string]$OutputDirectory = ""
 )
 
@@ -13,16 +12,47 @@ $expected = "aca5c476b93d1c496b1afbc2cfe843499e852e31dcf0c192153bd01f8d6c56c4"
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $project = Join-Path $projectRoot "experiments\AsposeXfaTrial\AsposeXfaTrial.csproj"
 $checker = Join-Path $projectRoot "scripts\verify_xfa_trial_readback.py"
+
+if ([string]::IsNullOrWhiteSpace($OfficialBlank)) {
+    # Search a bounded set of the user's common folders. Never search all
+    # drives, upload the document, or silently substitute another revision.
+    $folders = @(
+        (Join-Path $HOME "Downloads"),
+        (Join-Path $HOME "Desktop"),
+        (Join-Path $HOME "Documents"),
+        (Join-Path $HOME "OneDrive\Downloads"),
+        (Join-Path $HOME "OneDrive\Desktop"),
+        (Join-Path $HOME "OneDrive\Documents")
+    )
+    $matches = @()
+    foreach ($folder in $folders) {
+        if (-not (Test-Path -LiteralPath $folder -PathType Container)) { continue }
+        foreach ($item in @(Get-ChildItem -LiteralPath $folder -Filter "imm5476*.pdf" -File -Recurse -ErrorAction SilentlyContinue)) {
+            if ($item.Length -gt 12582912) { continue }
+            $candidateSha = (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($candidateSha -eq $expected) { $matches += $item.FullName }
+        }
+    }
+    $matches = @($matches | Sort-Object -Unique)
+    if ($matches.Count -eq 0) {
+        throw "IRCC_OFFICIAL_BLANK_MISSING: No checksum-matched IMM 5476 found in Downloads/Desktop/Documents or OneDrive. Run with -OfficialBlank followed by the exact PDF path."
+    }
+    if ($matches.Count -gt 1) {
+        throw "MULTIPLE_VERIFIED_OFFICIAL_BLANKS: Supply -OfficialBlank with the exact path to select the intended file."
+    }
+    $OfficialBlank = $matches[0]
+    Write-Host "Found exact checksum-matched IMM 5476 blank: $OfficialBlank"
+}
 if (-not (Test-Path -LiteralPath $OfficialBlank -PathType Leaf)) {
-    throw "IRCC_OFFICIAL_BLANK_MISSING: Download IMM 5476 (11-2025) from the official canada.ca instruction page."
+    throw "IRCC_OFFICIAL_BLANK_MISSING: File not found at supplied path. Right-click the official PDF and use Copy as path."
 }
 $source = (Resolve-Path -LiteralPath $OfficialBlank).Path
+if ((Get-Item -LiteralPath $source).Length -gt 12582912) {
+    throw "OFFICIAL_FIXTURE_TOO_LARGE"
+}
 $sha = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($sha -ne $expected) {
     throw "OFFICIAL_FIXTURE_SHA256_MISMATCH: the supplied blank is not the pinned IMM 5476 11-2025 PDF."
-}
-if ((Get-Item -LiteralPath $source).Length -gt 12582912) {
-    throw "OFFICIAL_FIXTURE_TOO_LARGE"
 }
 if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
     $OutputDirectory = Join-Path $env:TEMP ("imm5476-xfa-trial-" + [Guid]::NewGuid().ToString("N"))
