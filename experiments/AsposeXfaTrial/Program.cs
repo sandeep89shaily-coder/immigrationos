@@ -54,9 +54,14 @@ try
     }
     report["matched_fields"] = selected.Keys.OrderBy(k => k).ToArray();
     report["write_method"] = "Document.Save() incremental update";
-    if (selected.Count == 0)
+    report["required_field_count"] = values.Count;
+    report["matched_field_count"] = selected.Count;
+    // A partial match must never be counted as a successful form fill.
+    if (selected.Count != values.Count)
     {
-        report["status"] = "no_matching_fields_in_evaluation";
+        report["status"] = "required_xfa_fields_missing";
+        report["missing_fields"] = values.Keys.Except(selected.Keys)
+            .OrderBy(key => key).ToArray();
     }
     else
     {
